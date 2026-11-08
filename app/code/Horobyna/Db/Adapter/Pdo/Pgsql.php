@@ -31,6 +31,7 @@ use Horobyna\Db\SelectFactory as PgsqlSelectFactory;
 use Horobyna\Db\Sql\EmptyNumberFixer;
 use Horobyna\Db\Sql\FunctionMapper;
 use Horobyna\Db\Sql\Scanner;
+use Horobyna\Db\Sql\UngroupedReferenceWrapper;
 use Horobyna\Db\Sql\SyntaxMapper;
 use Horobyna\Db\Sql\UnionValueCaster;
 use Zend_Db_Adapter_Exception;
@@ -416,6 +417,11 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
     private $syntaxMapper;
 
     /**
+     * @var UngroupedReferenceWrapper
+     */
+    private $ungroupedReferenceWrapper;
+
+    /**
      * @var SchemaListener
      */
     private $schemaListener;
@@ -491,6 +497,7 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
      * @param EmptyNumberFixer|null $emptyNumberFixer
      * @param Scanner|null $scanner
      * @param SyntaxMapper|null $syntaxMapper
+     * @param UngroupedReferenceWrapper|null $ungroupedReferenceWrapper
      */
     public function __construct(
         StringUtils $string,
@@ -503,7 +510,8 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
         ?UnionValueCaster $unionValueCaster = null,
         ?EmptyNumberFixer $emptyNumberFixer = null,
         ?Scanner $scanner = null,
-        ?SyntaxMapper $syntaxMapper = null
+        ?SyntaxMapper $syntaxMapper = null,
+        ?UngroupedReferenceWrapper $ungroupedReferenceWrapper = null
     ) {
         $this->pid = getmypid();
         $this->string = $string;
@@ -516,6 +524,7 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
         $this->emptyNumberFixer = $emptyNumberFixer ?: ObjectManager::getInstance()->get(EmptyNumberFixer::class);
         $this->scanner = $scanner ?? new Scanner();
         $this->syntaxMapper = $syntaxMapper ?? new SyntaxMapper($this->scanner);
+        $this->ungroupedReferenceWrapper = $ungroupedReferenceWrapper ?? new UngroupedReferenceWrapper($this->scanner);
         $this->exceptionMap = [
             // unique_violation
             '23505' => DuplicateException::class,
@@ -1147,13 +1156,9 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
      */
     protected function _prepareQuery(&$sql, &$bind = [])
     {
-        if ($sql instanceof Select) {
-            $sql = $this->inlineOrderAliases($sql);
-            $sql = $this->aggregateUngroupedOrders($sql);
-            $sql = $this->selectOrderExpressionsForDistinct($sql);
-            $sql = $this->fixUngroupedColumns($sql);
-        }
-        if (preg_match(self::MYSQL_SESSION_SET_PATTERN, (string) $sql)) {
+        // Render once; a select is made valid for PostgreSQL when it is rendered, see \Horobyna\Db\Select::assemble()
+        $sql = (string) $sql;
+        if (preg_match(self::MYSQL_SESSION_SET_PATTERN, $sql)) {
             $sql = self::NO_OP_QUERY;
         } elseif (preg_match('/^\s*SELECT\s+@@/i', (string) $sql)) {
             $sql = $this->translateSystemVariables((string) $sql);
@@ -1197,6 +1202,55 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
         }
 
         return $this;
+    }
+
+    /**
+     * Make a select valid for PostgreSQL where MySQL is more lenient (ORDER BY aliases, ungrouped columns)
+     *
+     * Called by \Horobyna\Db\Select::assemble(), so that every rendering of a select is valid.
+     *
+     * @param Select $select
+     * @return Select|string the select (a modified clone or itself), or its SQL when it had to be rewritten as text
+     */
+    public function prepareSelect(Select $select)
+    {
+        $select = $this->inlineOrderAliases($select);
+        $select = $this->aggregateUngroupedOrders($select);
+        $select = $this->selectOrderExpressionsForDistinct($select);
+        $select = $this->castConditionColumns($select);
+        return $this->fixUngroupedColumns($select);
+    }
+
+    /**
+     * Select conditions as integers, e.g. "(MAX(a) = 1 AND b = 0) AS is_available"
+     *
+     * MySQL returns 1 / 0 for a condition, PostgreSQL a boolean, which cannot be compared with a number
+     * (WHERE is_available = 1) nor aggregated by MIN() / MAX().
+     *
+     * @param Select $select
+     * @return Select a modified clone, or the select itself
+     */
+    private function castConditionColumns(Select $select): Select
+    {
+        $columns = $select->getPart(Select::COLUMNS);
+        $isChanged = false;
+        foreach ($columns as $key => list($correlationName, $column, $alias)) {
+            if ($column instanceof \Zend_Db_Expr && $this->functionMapper->isCondition($column->__toString())) {
+                $columns[$key] = [
+                    $correlationName,
+                    new \Zend_Db_Expr(sprintf('CAST((%s) AS INTEGER)', $column->__toString())),
+                    $alias,
+                ];
+                $isChanged = true;
+            }
+        }
+        if (!$isChanged) {
+            return $select;
+        }
+
+        $select = clone $select;
+        $select->setPart(Select::COLUMNS, $columns);
+        return $select;
     }
 
     /**
@@ -1337,6 +1391,13 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
                 ? sprintf(' IF to_regclass(%s) IS NOT NULL THEN RETURN; END IF;', $this->quote($newTable))
                 : '')
             . sprintf(' CREATE %sTABLE %s (LIKE %s INCLUDING ALL);', $temporary ? 'TEMPORARY ' : '', $newTable, $oldTable)
+            // INCLUDING ALL copies the column comments only; the declarative schema compares the table comment too
+            . sprintf(
+                ' EXECUTE format(%s, obj_description(to_regclass(%s), %s));',
+                $this->quote('COMMENT ON TABLE ' . $newTable . ' IS %L'),
+                $this->quote($oldTable),
+                $this->quote('pg_class')
+            )
             . ' FOR col IN SELECT a.attname FROM pg_attribute AS a'
             . ' JOIN pg_attrdef AS d ON d.adrelid = a.attrelid AND d.adnum = a.attnum'
             . sprintf(' WHERE a.attrelid = to_regclass(%s) AND a.attnum > 0', $this->quote($newTable))
@@ -1451,7 +1512,8 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
      * requires them to be grouped or aggregated. PostgreSQL accepts table.* when the primary key of the table is
      * grouped (one row per group), e.g. product collections grouped by e.entity_id. Then the other ungrouped
      * columns and expressions are wrapped in MIN(), a value of the group as well; a condition is aggregated as
-     * an integer, which is also what MySQL returns for it.
+     * an integer, which is also what MySQL returns for it. In an expression that also contains an aggregate, the
+     * ungrouped column references are wrapped (see UngroupedReferenceWrapper).
      * A select that only picks one row per group (no aggregates, e.g. SELECT t.* ... GROUP BY attribute_id) and
      * is not ordered becomes SELECT DISTINCT ON (group).
      * Subselects in the FROM part are handled the same way. Selects with HAVING or UNION are left as they are.
@@ -1490,18 +1552,29 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
             return in_array($name, $grouped, true)
                 || ($correlationName && in_array($normalize($correlationName) . '.' . $name, $grouped, true));
         };
-        $aggregatePattern = '/\b(COUNT|SUM|MIN|MAX|AVG|GROUP_CONCAT|STRING_AGG|ARRAY_AGG|BIT_AND|BIT_OR|BOOL_AND|BOOL_OR'
-            . '|STDDEV\w*|VARIANCE|VAR_\w+)\s*\(/i';
+        $aggregatePattern = UngroupedReferenceWrapper::AGGREGATE_PATTERN;
+        $wrapReferences = fn (string $expression) => $this->ungroupedReferenceWrapper->wrap(
+            $expression,
+            $isGrouped,
+            fn (string $name) => $this->isInputColumn($from, $name, false)
+        );
+        // GROUP BY name means a column of the FROM tables when there is one (also in MySQL), the select alias otherwise
+        $isGroupedAlias = fn (?string $alias) => $alias !== null && $isGrouped(null, $alias)
+            && !$this->isInputColumn($from, $alias);
 
         $columns = $select->getPart(Select::COLUMNS);
         $hasAggregate = false;
         $hasUngrouped = false;
         $areStarsGrouped = true;
-        foreach ($columns as list($correlationName, $column)) {
+        foreach ($columns as list($correlationName, $column, $alias)) {
+            if ($isGroupedAlias($alias)) {
+                continue;
+            }
             if ($column instanceof \Zend_Db_Expr) {
-                $isAggregate = (bool)preg_match($aggregatePattern, $column->__toString());
+                $expression = $column->__toString();
+                $isAggregate = (bool)preg_match($aggregatePattern, $expression);
                 $hasAggregate = $hasAggregate || $isAggregate;
-                $hasUngrouped = $hasUngrouped || !$isAggregate;
+                $hasUngrouped = $hasUngrouped || !$isAggregate || $wrapReferences($expression) !== $expression;
             } elseif ($column === '*') {
                 $hasUngrouped = true;
                 $areStarsGrouped = $areStarsGrouped && $this->isPrimaryKeyGrouped($from[$correlationName] ?? null, $correlationName, $isGrouped);
@@ -1534,12 +1607,20 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
 
         $isChanged = false;
         foreach ($columns as $key => list($correlationName, $column, $alias)) {
-            if ($column === '*') {
+            if ($column === '*' || $isGroupedAlias($alias)) {
                 continue;
             }
             if ($column instanceof \Zend_Db_Expr) {
                 $expression = $column->__toString();
-                if (preg_match($aggregatePattern, $expression) || $alias === null) {
+                if (preg_match($aggregatePattern, $expression)) {
+                    $wrapped = $wrapReferences($expression);
+                    if ($wrapped !== $expression) {
+                        $columns[$key] = [$correlationName, new \Zend_Db_Expr($wrapped), $alias];
+                        $isChanged = true;
+                    }
+                    continue;
+                }
+                if ($alias === null || $this->isConstant($expression)) {
                     continue;
                 }
                 $aggregated = $this->functionMapper->isCondition($expression)
@@ -1561,6 +1642,54 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
             $select->setPart(Select::COLUMNS, $columns);
         }
         return $select;
+    }
+
+    /**
+     * Check whether an expression is a constant, e.g. NULL, 0 or 'x', which a grouped select may contain as is
+     *
+     * Wrapped in MIN(), NULL would become text, which cannot be inserted into a numeric column.
+     *
+     * @param string $expression
+     * @return bool
+     */
+    private function isConstant(string $expression): bool
+    {
+        return (bool)preg_match(
+            '/^[\s(]*(?:NULL|TRUE|FALSE|[-+]?\d+(?:\.\d+)?)?[\s)]*(?:::\s*\w+(?:\s*\(\d+(?:,\s*\d+)?\))?)?\s*$/i',
+            $this->scanner->mask($expression)
+        );
+    }
+
+    /**
+     * Check whether a name is a column of a table in the FROM part of a select
+     *
+     * A subselect provides its output names (* any name).
+     *
+     * @param array $from FROM part
+     * @param string $name
+     * @param bool $isUnknownColumn the result for a table that cannot be inspected, or a subselect selecting *
+     * @return bool
+     */
+    private function isInputColumn(array $from, string $name, bool $isUnknownColumn = true): bool
+    {
+        $name = strtolower($name);
+        foreach ($from as $table) {
+            if ($table['tableName'] instanceof Select) {
+                foreach ($table['tableName']->getPart(Select::COLUMNS) as list(, $column, $alias)) {
+                    $outputName = $alias ?? ($column instanceof \Zend_Db_Expr ? null : (string)$column);
+                    if ($outputName === '*' ? $isUnknownColumn : $outputName !== null && strtolower($outputName) === $name) {
+                        return true;
+                    }
+                }
+            } elseif (!is_string($table['tableName'])) {
+                if ($isUnknownColumn) {
+                    return true;
+                }
+            } elseif (array_key_exists($name, array_change_key_case($this->describeTable($table['tableName'], $table['schema'])))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

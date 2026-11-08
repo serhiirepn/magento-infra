@@ -76,6 +76,7 @@ class FunctionMapper
         'str_to_date'    => 'mapStrToDate',
         'instr'          => 'mapInstr',
         'json_extract'   => 'mapJsonExtract',
+        'round'          => 'mapRound',
         // Not in the quick check: CAST() is common, only "AS SIGNED/UNSIGNED" is MySQL-only
         'cast'           => 'mapCast',
         'max'            => 'mapConditionAggregate',
@@ -348,14 +349,18 @@ class FunctionMapper
     /**
      * Check whether an expression is a condition at its top level, e.g. "a != 2" but not "f(a != 2)"
      *
+     * Parentheses around the whole expression are looked through: "(a = 1 AND b = 2)" is a condition.
+     *
      * @param string $expression
      * @return bool
      */
     public function isCondition(string $expression): bool
     {
         // Keep only the top level: drop literals, quoted identifiers and parenthesized parts
+        $expression = trim($expression);
         $topLevel = '';
         $depth = 0;
+        $groupCount = 0;
         $length = strlen($expression);
         $i = 0;
         while ($i < $length) {
@@ -367,6 +372,7 @@ class FunctionMapper
             }
             $char = $expression[$i];
             if ($char === '(') {
+                $groupCount += $depth === 0 ? 1 : 0;
                 $depth++;
             } elseif ($char === ')') {
                 $depth--;
@@ -374,6 +380,9 @@ class FunctionMapper
                 $topLevel .= $char;
             }
             $i++;
+        }
+        if ($groupCount === 1 && trim($topLevel) === '' && $expression[0] === '(') {
+            return $this->isCondition(substr($expression, 1, -1));
         }
         return (bool)preg_match('/[<>=]|!=|\b(?:IS|NOT|AND|OR|LIKE|ILIKE|IN|BETWEEN|EXISTS)\b/i', $topLevel);
     }
@@ -831,6 +840,22 @@ class FunctionMapper
         }
         $position = sprintf('STRPOS(CAST(%s AS TEXT), CAST(%s AS TEXT))', $args[0], $args[1]);
         return $this->isConditionContext($before, $after) ? sprintf('(%s > 0)', $position) : $position;
+    }
+
+    /**
+     * ROUND(x, d) - PostgreSQL rounds to decimal places only numeric values, MySQL also doubles
+     *
+     * @param string[] $args
+     * @param string $before
+     * @param string $after
+     * @return string|null
+     */
+    private function mapRound(array $args, string $before, string $after)
+    {
+        if (count($args) !== 2) {
+            return null;
+        }
+        return sprintf('ROUND((%s)::numeric, %s)', $args[0], $args[1]);
     }
 
     /**

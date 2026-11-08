@@ -15,6 +15,9 @@ namespace Horobyna\Db\Sql;
  * Callers build these unions in different ways (Select parts, UnionExpression, strings glued with UNION ALL), so
  * the SQL text is rewritten: in each UNION branch selecting FROM an EAV value table, the select list items named
  * value, default_value or store_value become (expression)::text. Other selects are left as they are.
+ *
+ * When all these branches read value tables of the same type, nothing is cast: the values have one type already,
+ * which callers may rely on, e.g. the product EAV indexer inserts a union of int values into an integer column.
  */
 class UnionValueCaster
 {
@@ -27,7 +30,7 @@ class UnionValueCaster
     /**
      * Start of a FROM clause on an EAV attribute value table, e.g. "catalog_product_entity_int" AS "t"
      */
-    private const VALUE_TABLE_PATTERN = '/^\s*"?\w+_(?:varchar|int|decimal|datetime|text)"?(?:\s|$)/i';
+    private const VALUE_TABLE_PATTERN = '/^\s*"?\w+_(varchar|int|decimal|datetime|text)"?(?:\s|$)/i';
 
     /**
      * @var Scanner
@@ -59,16 +62,18 @@ class UnionValueCaster
         }
 
         $replacements = [];
+        $valueTypes = [];
         preg_match_all('/\bSELECT\b/i', $masked, $matches, PREG_OFFSET_CAPTURE);
         foreach ($matches[0] as list(, $selectPosition)) {
             $listStart = $selectPosition + strlen('SELECT');
             $fromPosition = $this->findAtSameDepth($masked, $listStart, '/\GFROM\b/i');
             if ($fromPosition === null
-                || !preg_match(self::VALUE_TABLE_PATTERN, substr($sql, $fromPosition + 4, 200))
+                || !preg_match(self::VALUE_TABLE_PATTERN, substr($sql, $fromPosition + 4, 200), $tableMatches)
                 || !$this->isUnionBranch($masked, $selectPosition, $fromPosition)
             ) {
                 continue;
             }
+            $valueTypes[strtolower($tableMatches[1])] = true;
             $list = substr($sql, $listStart, $fromPosition - $listStart);
             $castList = $this->castSelectList($list);
             if ($castList !== $list) {
@@ -76,6 +81,9 @@ class UnionValueCaster
             }
         }
 
+        if (count($valueTypes) < 2) {
+            return $sql;
+        }
         foreach (array_reverse($replacements) as list($offset, $length, $replacement)) {
             $sql = substr_replace($sql, $replacement, $offset, $length);
         }

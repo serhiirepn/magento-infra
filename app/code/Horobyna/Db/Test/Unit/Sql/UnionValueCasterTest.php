@@ -29,6 +29,14 @@ class UnionValueCasterTest extends TestCase
                 'SELECT value::text AS value FROM t_int UNION SELECT value::text AS value FROM t_text',
                 'SELECT value::text AS value FROM t_int UNION SELECT value::text AS value FROM t_text',
             ],
+            'same value type' => [
+                '(SELECT DISTINCT s.store_id, COALESCE(ds.value, dd.value) AS value FROM store AS s'
+                    . ' LEFT JOIN catalog_product_entity_int AS dd ON dd.store_id = 0)'
+                    . ' UNION (SELECT wd.store_id, ("wd"."value") AS value FROM catalog_product_entity_int AS wd)',
+                '(SELECT DISTINCT s.store_id, COALESCE(ds.value, dd.value) AS value FROM store AS s'
+                    . ' LEFT JOIN catalog_product_entity_int AS dd ON dd.store_id = 0)'
+                    . ' UNION (SELECT wd.store_id, ("wd"."value") AS value FROM catalog_product_entity_int AS wd)',
+            ],
             'not a value table' => [
                 'SELECT value FROM core_config_data UNION SELECT value FROM flag',
                 'SELECT value FROM core_config_data UNION SELECT value FROM flag',

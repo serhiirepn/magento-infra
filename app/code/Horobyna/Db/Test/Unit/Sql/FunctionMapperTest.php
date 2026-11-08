@@ -27,6 +27,10 @@ class FunctionMapperTest extends TestCase
                 "SELECT IFNULL(a, 'x') FROM t",
                 "SELECT COALESCE(a, 'x') FROM t",
             ],
+            'round to decimal places' => [
+                'SELECT ROUND(p.value * (1 - ROUND(t.percentage) / 100), 4) FROM t',
+                'SELECT ROUND((p.value * (1 - ROUND(t.percentage) / 100))::numeric, 4) FROM t',
+            ],
             'nested ifnull' => [
                 'SELECT IFNULL(IFNULL(a, b), c) FROM t',
                 'SELECT COALESCE(COALESCE(a, b), c) FROM t',
@@ -89,6 +93,26 @@ class FunctionMapperTest extends TestCase
     public function testMap(string $sql, string $expected): void
     {
         $this->assertSame($expected, $this->mapper->map($sql));
+    }
+
+    public static function isConditionProvider(): array
+    {
+        return [
+            'comparison' => ['a != 2', true],
+            'function of a condition' => ['f(a != 2)', false],
+            'parenthesized condition' => ["(\n MAX(a) = 1 AND\n MIN(b) = 0\n )", true],
+            'doubly parenthesized condition' => ['((a = 1))', true],
+            'parenthesized value' => ['(a + 1)', false],
+            'two groups' => ['(a) + (b = 1)', false],
+            'parenthesis in literal' => ["('(a = 1)')", false],
+            'empty' => ['', false],
+        ];
+    }
+
+    #[DataProvider('isConditionProvider')]
+    public function testIsCondition(string $expression, bool $expected): void
+    {
+        $this->assertSame($expected, $this->mapper->isCondition($expression));
     }
 
     public function testTranslateDateFormat(): void
