@@ -28,6 +28,7 @@ use Magento\Framework\Setup\SchemaListener;
 use Magento\Framework\Stdlib\DateTime;
 use Magento\Framework\Stdlib\StringUtils;
 use Harbuz\Db\SelectFactory as PgsqlSelectFactory;
+use Harbuz\Db\Sql\DivisionMapper;
 use Harbuz\Db\Sql\EmptyNumberFixer;
 use Harbuz\Db\Sql\FunctionMapper;
 use Harbuz\Db\Sql\Scanner;
@@ -410,6 +411,11 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
     private $unionValueCaster;
 
     /**
+     * @var DivisionMapper
+     */
+    private $divisionMapper;
+
+    /**
      * @var EmptyNumberFixer
      */
     private $emptyNumberFixer;
@@ -506,6 +512,7 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
      * @param Scanner|null $scanner
      * @param SyntaxMapper|null $syntaxMapper
      * @param UngroupedReferenceWrapper|null $ungroupedReferenceWrapper
+     * @param DivisionMapper|null $divisionMapper
      */
     public function __construct(
         StringUtils $string,
@@ -519,7 +526,8 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
         ?EmptyNumberFixer $emptyNumberFixer = null,
         ?Scanner $scanner = null,
         ?SyntaxMapper $syntaxMapper = null,
-        ?UngroupedReferenceWrapper $ungroupedReferenceWrapper = null
+        ?UngroupedReferenceWrapper $ungroupedReferenceWrapper = null,
+        ?DivisionMapper $divisionMapper = null
     ) {
         $this->pid = getmypid();
         $this->string = $string;
@@ -532,6 +540,7 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
         $this->emptyNumberFixer = $emptyNumberFixer ?: ObjectManager::getInstance()->get(EmptyNumberFixer::class);
         $this->scanner = $scanner ?? new Scanner();
         $this->syntaxMapper = $syntaxMapper ?? new SyntaxMapper($this->scanner);
+        $this->divisionMapper = $divisionMapper ?? new DivisionMapper($this->scanner);
         $this->ungroupedReferenceWrapper = $ungroupedReferenceWrapper ?? new UngroupedReferenceWrapper($this->scanner);
         $this->exceptionMap = [
             // unique_violation
@@ -1185,6 +1194,7 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
         $sql = $this->translateOnDuplicateKeyUpdate($sql);
         $sql = $this->syntaxMapper->map($sql);
         $sql = $this->functionMapper->map($sql);
+        $sql = $this->divisionMapper->map($sql);
         // EAV attribute values of different types are united; see UnionValueCaster
         $sql = $this->unionValueCaster->cast($sql);
         if (!is_array($bind)) {

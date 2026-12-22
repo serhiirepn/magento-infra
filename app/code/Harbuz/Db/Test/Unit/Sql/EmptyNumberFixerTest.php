@@ -66,6 +66,30 @@ class EmptyNumberFixerTest extends TestCase
         );
     }
 
+    public function testWritesNullToDate(): void
+    {
+        $sql = 'UPDATE t SET a = ?, low_stock_date = ? WHERE id = 1';
+        $line = "UPDATE t SET a = '', low_stock_date = '' WHERE id = 1";
+        $this->assertSame(
+            [$sql, ['', null]],
+            $this->fixer->fix($sql, ['', ''], $this->error($line, strrpos($line, "''"), 'timestamp'))
+        );
+
+        $sql = "INSERT INTO t (a, d) VALUES ('', '')";
+        $this->assertSame(
+            ["INSERT INTO t (a, d) VALUES ('', NULL)", []],
+            $this->fixer->fix($sql, [], $this->error($sql, strrpos($sql, "''"), 'date'))
+        );
+    }
+
+    public function testLeavesComparedDate(): void
+    {
+        foreach (["SELECT * FROM t WHERE d > ''", "UPDATE t SET a = 1 WHERE d > ''"] as $sql) {
+            $error = $this->error($sql, strrpos($sql, "''"), 'timestamp with time zone');
+            $this->assertNull($this->fixer->fix($sql, [], $error));
+        }
+    }
+
     public function testIgnoresOtherErrors(): void
     {
         $sql = "SELECT * FROM t WHERE id = 'abc'";

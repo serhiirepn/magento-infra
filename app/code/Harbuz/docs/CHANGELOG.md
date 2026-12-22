@@ -13,6 +13,8 @@ both locally; unit tests 92/92. How to run them: `README.md`, *Testing*. What is
 
 | Construct | Core location | Fix |
 |---|---|---|
+| `a / b` with `b` = 0 (`division by zero`; MySQL returns NULL), and integer division (`COUNT(*) / COUNT(*)` truncated; MySQL returns a decimal) (#20) | catalog rule `IndexBuilder::deleteRatio()`; ratios in reports | `DivisionMapper`: `a / NULLIF((b)::numeric, 0)`; a number as the divisor (`price / 100`) is left as is |
+| `''` written to a date column (`invalid input syntax for type timestamp: ""`) (#19) | saving a stock item (`low_stock_date`) | `EmptyNumberFixer`: NULL, for values of INSERT and UPDATE only; a comparison of a date with `''` still fails |
 | `GET_LOCK()`/`RELEASE_LOCK()` called directly instead of through the lock manager (`function get_lock(unknown, unknown) does not exist`): placing an order failed | `InventorySales` `AcquireInventoryLock` | preference `Harbuz\Db\Lock\InventoryLock`: the advisory locks of `Lock\Backend\Database`, with the 10 seconds wait of the core class |
 | Mixed-case table alias, quoted in `JOIN ... AS "x_testAttribute"` but not in the condition (`missing FROM-clause entry`) (#1) | joins of extension attributes (`JoinProcessor`), e.g. quote and quote items | `SyntaxMapper`: an unquoted alias in front of a column is quoted when the statement declares it quoted |
 | `SUM/MAX/MIN/AVG(x)` as a whole operand of a condition, `a = 1 AND SUM(x)` (`argument of AND must be type boolean`) (#3) | MSI stock index with backorders (`IsStockItemSalableCondition\BackordersCondition`) | `FunctionMapper`: `(SUM(x) <> 0)`; not in argument lists, comparisons and `BETWEEN x AND y` |

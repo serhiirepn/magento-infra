@@ -29,8 +29,6 @@ Found by the integration tests (#6 and #7 are the next to be fixed):
 - [#10](https://github.com/serhiirepn/magento-infra/issues/10) Text value assigned to a smallint column in the flat product index
 - [#11](https://github.com/serhiirepn/magento-infra/issues/11) NULL written to NOT NULL column product_price in the bestsellers report
 - [#12](https://github.com/serhiirepn/magento-infra/issues/12) Text that is not a number compared with an integer column
-- [#19](https://github.com/serhiirepn/magento-infra/issues/19) Empty text written to a date column
-- [#20](https://github.com/serhiirepn/magento-infra/issues/20) Catalog rule indexer: division by zero when the index table is empty
 - [#21](https://github.com/serhiirepn/magento-infra/issues/21) GROUP BY: unqualified column is ambiguous in the configurable product price index
 
 Found by the scan of the core code:

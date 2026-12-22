@@ -11,13 +11,17 @@ namespace Harbuz\Db\Sql;
  * loading an entity by a null id runs "entity_id = ''", which finds nothing in MySQL and fails in PostgreSQL with
  * "invalid input syntax for type bigint". The column type is unknown when the value is quoted, but the error
  * points at the rejected literal (line, excerpt and caret), so exactly that literal is replaced.
+ *
+ * '' written to a date column is replaced by NULL: MySQL stores a zero date, which Magento treats as empty (e.g.
+ * cataloginventory_stock_item.low_stock_date). Only written values: a comparison with NULL would silently find nothing.
  */
 class EmptyNumberFixer
 {
     /**
-     * Error raised for '' in a numeric context, with the position PostgreSQL reports
+     * Error raised for '' in a numeric or date context, with the position PostgreSQL reports
      */
-    private const ERROR_PATTERN = '/invalid input syntax for type (?:smallint|integer|bigint|numeric|real|double precision): ""'
+    private const ERROR_PATTERN = '/invalid input syntax for type (?:smallint|integer|bigint|numeric|real|double precision'
+        . '|(?<date>date|timestamp(?: with(?:out)? time zone)?)): ""'
         . '\nLINE (\d+): ([^\n]*)\n( *)\^/';
 
     /**
@@ -46,7 +50,8 @@ class EmptyNumberFixer
         if (!preg_match(self::ERROR_PATTERN, $errorMessage, $matches)) {
             return null;
         }
-        list(, $lineNumber, $excerpt, $caretIndent) = $matches;
+        $isDate = $matches['date'] !== '';
+        list($lineNumber, $excerpt, $caretIndent) = array_slice(array_values($matches), -3);
         $caret = strlen($caretIndent) - strlen('LINE ' . $lineNumber . ': ');
         if (strncmp($excerpt, '...', 3) === 0) {
             $excerpt = substr($excerpt, 3);
@@ -78,10 +83,25 @@ class EmptyNumberFixer
         while (($offset = strpos($lineText, $excerpt, $offset + 1)) !== false) {
             $position = $lineStart + $offset + $caret;
             if (substr($text, $position, 2) === "''") {
-                return $this->replace($sql, $bind, $segments, $position);
+                return $isDate && !$this->isWritten($text, $position)
+                    ? null
+                    : $this->replace($sql, $bind, $segments, $position, $isDate ? null : '0');
             }
         }
         return null;
+    }
+
+    /**
+     * Check whether the literal at a position is a value of an INSERT or UPDATE rather than part of a condition
+     *
+     * @param string $text
+     * @param int $position
+     * @return bool
+     */
+    private function isWritten(string $text, int $position): bool
+    {
+        return preg_match('/^\s*(?:INSERT|UPDATE)\b/i', $text)
+            && !preg_match('/\b(?:WHERE|ON|HAVING)\b(?!\s+CONFLICT)/i', $this->scanner->mask(substr($text, 0, $position)));
     }
 
     /**
@@ -91,15 +111,16 @@ class EmptyNumberFixer
      * @param array $bind
      * @param array $segments
      * @param int $position
+     * @param string|null $value
      * @return array|null
      */
-    private function replace(string $sql, array $bind, array $segments, int $position)
+    private function replace(string $sql, array $bind, array $segments, int $position, ?string $value)
     {
         $shift = 0;
         foreach ($segments as list($sqlOffset, $placeholderLength, $textOffset, $valueLength, $key)) {
             if ($position >= $textOffset && $position < $textOffset + $valueLength) {
                 // The literal is a bound value
-                $bind[$key] = '0';
+                $bind[$key] = $value;
                 return [$sql, $bind];
             }
             if ($textOffset > $position) {
@@ -111,7 +132,7 @@ class EmptyNumberFixer
         if (substr($sql, $sqlPosition, 2) !== "''") {
             return null;
         }
-        return [substr_replace($sql, "'0'", $sqlPosition, 2), $bind];
+        return [substr_replace($sql, $value === null ? 'NULL' : "'{$value}'", $sqlPosition, 2), $bind];
     }
 
     /**
