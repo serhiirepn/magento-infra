@@ -6,9 +6,9 @@ add a row to `CHANGELOG.md`.
 
 ## Left of P0.2 (tests on both databases)
 
-- [ ] Finish `pg-p02` on MariaDB and PostgreSQL and compare. Record the counts per suite and database in
-  `test-runs/<date>.md` and update the issues below. P0.2 logs PG-only failures; it does not have to fix them.
-- [ ] Get the GitHub Actions run through: the first run stopped at the PostgreSQL smoke test (2026-12-22).
+- [ ] Get one `pg-p02` run in which every chunk runs on both databases. In the newest run the PostgreSQL job of
+  `catalog-other` did not start (Docker error on the GitHub runner). Results: `test-runs/2026-12-22.md`. P0.2 logs PG-only
+  failures; it does not have to fix them.
 - [ ] API-functional tests on both databases: REST `Catalog, Sales, Quote`, GraphQL `Catalog, Quote`.
   `WebApiApplication` installs into the real `app/etc`: back up `env.php` and `config.php` first and restore them
   afterwards. `TESTS_BASE_URL` must be reachable from the web container.
@@ -44,19 +44,43 @@ Migration with pgloader:
 
 ## Failures with an unclear cause
 
-From the `pg-p02` runs (`README.md`, *Testing*), interim: 8 of 23 chunks have finished on both databases. Tests = PG test
-cases that fail this way. "Yes" = they pass on MariaDB; "pending" = not run there yet. Each becomes an issue once its cause is
-known.
+From the [`pg-p02` run of 04559d2df](https://github.com/serhiirepn/magento-infra/actions/runs/51156823372) (2026-12-22):
+119 tests fail only on PostgreSQL. 62 of them belong to the issues above, the other 57 are listed here. Each becomes an issue
+once its cause is known. All of them pass on MariaDB.
 
-| # | Symptom | Where | Tests | Passes on MariaDB |
-|---|---|---|---|---|
-| U1 | Minimal price differs from the expected one; the server logs `division by zero` (MySQL returns NULL), connection not confirmed | `ProductPriceTest` and others | 6 | yes |
-| U3 | `null does not match expected type "array"`; perhaps a result of #3 (fixed), not rerun yet | `InventorySales` `GetStockItemData` | 13 | pending |
-| U4 | `current transaction is aborted`: an earlier error in the same transaction that was not in a savepoint | catalog controllers | 5 | yes |
-| U5 | SKU with a trailing space (`"simple "`) not found; MySQL ignores trailing spaces when comparing | `ProductRepositoryTest` | 1 | yes |
-| U6 | `duplicate key ... URL_REWRITE_REQUEST_PATH_STORE_ID` | `Product\UrlTest` | 1 | yes |
+| # | Symptom | Where | Tests |
+|---|---|---|---|
+| U4 | `current transaction is aborted`: an earlier error in the same transaction that was not in a savepoint | admin category `AddTest`, `Adminhtml\ProductTest` | 3 |
+| U5 | SKU with a trailing space (`"simple "`) not found; MySQL ignores trailing spaces when comparing | `ProductRepositoryTest` | 1 |
+| U6 | `duplicate key ... URL_REWRITE_REQUEST_PATH_STORE_ID` | `Product\UrlTest` | 1 |
+| U7 | Rows in another order than expected: the query has no `ORDER BY`. The data is correct. These tests can pass in one run and fail in the next | `CollectionTest::testAddPriceData*`, `InventorySalesAdminUi` (stock ids, salable quantity) | 5 |
+| U8 | Configurable products are missing from the product list; perhaps they have no price index because of #21 | `ListProduct\SortingTest` in Catalog and InventoryCatalog | 8 |
+| U9 | Sorted by stock quantity, `SKU-5` and `SKU-2` come first instead of near the end; perhaps NULLs, which PostgreSQL puts first in descending order | `AddSortByStockQtyToCollectionTest` | 6 |
+| U10 | The distance filter of in-store pickup finds no locations; perhaps the geo name import (#9) | `DistanceFilterOfflineTest` | 7 |
+| U11 | `URL key for specified store already exists`, wrong category counts | `Indexer\Category\ProductTest`, `Indexer\FlatTest` | 6 |
+| U12 | Wrong quantity or reservation after a sale | `InventorySales` `ReservationPlacing*Test`, `DecrementQtyForMultipleSourceItemTest` | 4 |
+| U13 | Order grids keep old values after an update (times, status); the times have microseconds | `Sales` `GridTest::testRefreshBySchedule`, `GridAsyncInsertTest` | 3 |
+| U14 | Multiselect index has 9 rows instead of 3 | `Indexer\Eav\SourceTest` | 2 |
+| U15 | `relation "catalog_product_flat_1" does not exist` | `Product\Flat\Action` `RelationTest`, `RowsTest` | 2 |
+| U16 | `ON CONFLICT DO UPDATE command cannot affect row a second time` | `SourceDeductionForVirtualProductsOnMultiStockTest` | 2 |
+| U17 | One test each, not analysed | `CollectionTest::testSetVisibility`, `AssignStatusToProductTest`, `Order\Grid\CollectionTest`, `FulltextFilterPluginTest`, `Attribute\Entity\AttributeTest`, `WebsiteAttributesSynchronizerTest`, `PlaceOrderOnAdditionalStockTest` | 7 |
 
-Another 18 or so failures (counts that differ, fixtures that cannot be applied) are not analysed yet.
+`catalog-other` had 5 more failures in the run before: 3 of #5 and 2 with `max(): Argument #1 ($value) must contain at least
+one element` (`LimitTotalNumberOfProductsTest`).
+
+From the [`pg-driver` run](https://github.com/serhiirepn/magento-infra/actions/runs/51156823253) of the same commit: 18 tests
+fail only on PostgreSQL. None has an issue yet.
+
+| # | Symptom | Where | Tests |
+|---|---|---|---|
+| D1 | `Undefined array key 1` in `Pgsql::insertArray()` with two columns: a bug in our driver | `InterfaceTest` | 1 |
+| D2 | `function is_used_lock(unknown) does not exist` | `Lock\Backend\DatabaseTest` | 2 |
+| D3 | A missing table gives a syntax error instead of `TableNotFoundException` | `Setup` `DataSetupTest` | 2 |
+| D4 | `Connection refused`: probably connects to MySQL, a matter of the test setup | `ProfilerTest` | 5 |
+| D5 | `main_table.attribute_id` is selected but not grouped; perhaps the same cause as #2 | `Entity\Attribute\CollectionTest` | 1 |
+| D6 | Fixture generators fail, products not found | `GenerateFixturesCommandTest`, `FixtureModelTest`, `ProductGeneratorTest` | 3 |
+| D7 | Attributes in another order (as U7); `Eav\Model\ConfigTest::testGetAttributes` fails now and then for the same reason | `AttributeLoaderTest` | 1 |
+| D8 | One test each, not analysed | `MysqlTest` (expression as column default), `MultipleSelectTest`, `WhitelistDeclarationTest` | 3 |
 
 ## Not covered or not checked
 

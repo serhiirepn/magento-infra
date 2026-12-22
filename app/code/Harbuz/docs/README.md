@@ -7,6 +7,7 @@
 | `research/` | Research notes for Phase X spikes, go/no-go | After each spike |
 | `TODO.md` | Open work: what is left of P0.2, links to the GitHub issues, failures not explained yet | Whenever a gap is found or fixed |
 | `CHANGELOG.md` | What the driver handles, by date, with the fix | Whenever a gap is fixed (with its issue number) |
+| `test-runs/` | Integration test results on both databases, one file per day | After a full run |
 | `constraints.md` | Catalogue of integrity constraints added to the schema | Phase 9 (P9.3) |
 
 Conventions: English, Markdown, task IDs (`P2.3`) in headings and commit messages.

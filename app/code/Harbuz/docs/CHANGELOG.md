@@ -7,7 +7,7 @@ the date of the fix.
 
 The stock Magento integration tests run on PostgreSQL and MariaDB with one phpunit config per database, locally and in
 GitHub Actions. The sandbox installs on both, and the smoke test (`Harbuz/Db/Test/Integration/ConnectionTest`) passes on
-both locally; unit tests 92/92. How to run them: `README.md`, *Testing*. What is left: `TODO.md`.
+both locally; unit tests 147/147. How to run them: `README.md`, *Testing*. What is left: `TODO.md`.
 
 ## 2026-12-22: found by the integration tests
 
