@@ -10,6 +10,8 @@
     <preference for="Magento\Framework\Mview\TriggerCleaner" type="Harbuz\Db\Mview\TriggerCleaner"/>
     <!-- "db" lock provider: advisory locks instead of GET_LOCK() -->
     <preference for="Magento\Framework\Lock\Backend\Database" type="Harbuz\Db\Lock\Backend\Database"/>
+    <!-- Calls GET_LOCK() itself when an order is placed -->
+    <preference for="Magento\InventorySales\Model\ResourceModel\AcquireInventoryLock" type="Harbuz\Db\Lock\InventoryLock"/>
     <preference for="Magento\Framework\DB\Ddl\Sequence" type="Harbuz\Db\Ddl\Sequence"/>
     <!-- Core SelectFactory builds Magento\Framework\DB\Select, which only accepts the MySQL adapter (FieldDataConverter) -->
     <preference for="Magento\Framework\DB\SelectFactory" type="Harbuz\Db\SelectFactory"/>
@@ -24,7 +26,7 @@
     </type>
 
     <!-- Declarative schema -->
-    <!-- Varchar columns stored as citext: case-insensitive like MySQL _ci collations (see docs/driver-gaps.md) -->
+    <!-- Varchar columns stored as citext: case-insensitive like MySQL _ci collations (see docs/CHANGELOG.md) -->
     <type name="Harbuz\Db\Setup\Declaration\Schema\CaseInsensitiveColumns">
         <arguments>
             <argument name="columns" xsi:type="array">

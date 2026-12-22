@@ -9,7 +9,7 @@ namespace Harbuz\Db\Setup\Declaration\Schema;
  *
  * Core relies on case-insensitive SKUs, emails, codes and URL paths (e.g. the product import looks SKUs up
  * lowercased). The list is configured in di.xml: "table.column", or "*.column" for a column of every table.
- * See docs/driver-gaps.md, "Open: case-insensitive columns".
+ * See docs/CHANGELOG.md, "case-insensitive columns".
  */
 class CaseInsensitiveColumns
 {

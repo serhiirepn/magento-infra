@@ -29,6 +29,9 @@ Found by the integration tests (#6 and #7 are the next to be fixed):
 - [#10](https://github.com/serhiirepn/magento-infra/issues/10) Text value assigned to a smallint column in the flat product index
 - [#11](https://github.com/serhiirepn/magento-infra/issues/11) NULL written to NOT NULL column product_price in the bestsellers report
 - [#12](https://github.com/serhiirepn/magento-infra/issues/12) Text that is not a number compared with an integer column
+- [#19](https://github.com/serhiirepn/magento-infra/issues/19) Empty text written to a date column
+- [#20](https://github.com/serhiirepn/magento-infra/issues/20) Catalog rule indexer: division by zero when the index table is empty
+- [#21](https://github.com/serhiirepn/magento-infra/issues/21) GROUP BY: unqualified column is ambiguous in the configurable product price index
 
 Found by the scan of the core code:
 
@@ -51,7 +54,6 @@ known.
 | # | Symptom | Where | Tests | Passes on MariaDB |
 |---|---|---|---|---|
 | U1 | Minimal price differs from the expected one; the server logs `division by zero` (MySQL returns NULL), connection not confirmed | `ProductPriceTest` and others | 6 | yes |
-| U2 | "Catalog rule indexing failed", and rule prices not applied | `IndexerBuilderTest`, `ProductRuleTest`, `PriceTest` | 6 | yes |
 | U3 | `null does not match expected type "array"`; perhaps a result of #3 (fixed), not rerun yet | `InventorySales` `GetStockItemData` | 13 | pending |
 | U4 | `current transaction is aborted`: an earlier error in the same transaction that was not in a savepoint | catalog controllers | 5 | yes |
 | U5 | SKU with a trailing space (`"simple "`) not found; MySQL ignores trailing spaces when comparing | `ProductRepositoryTest` | 1 | yes |
