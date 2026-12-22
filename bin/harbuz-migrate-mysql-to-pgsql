@@ -1,0 +1,24 @@
+#!/bin/bash
+# Harbuz: copy the MySQL/MariaDB database into PostgreSQL with pgloader, then switch Magento to it.
+#
+#   bin/harbuz-migrate-mysql-to-pgsql --yes   (on the host: runs pgloader in Docker on the DDEV network)
+#
+# DESTRUCTIVE: the tables of the PG database are dropped and recreated from MySQL (.ddev/pgloader.load).
+# Afterwards: Harbuz_Db enabled, default connection PG, setup:upgrade (citext columns, views) and a reindex.
+set -euo pipefail
+
+if [ "${IS_DDEV_PROJECT:-}" = "true" ]; then
+    echo "Run this on the host, not in the DDEV container: it starts pgloader in Docker." >&2
+    exit 1
+fi
+if [ "${1:-}" != "--yes" ]; then
+    echo "This replaces the PostgreSQL database with a copy of MySQL (.ddev/pgloader.load). Run with --yes to proceed." >&2
+    exit 1
+fi
+
+cd "$(dirname "$0")/.."
+docker run --rm --network ddev_default -v "$PWD/.ddev/pgloader.load:/pgloader.load:ro" \
+    ghcr.io/dimitri/pgloader:latest pgloader /pgloader.load
+ddev exec bin/harbuz-env use pgsql
+ddev exec bin/magento setup:upgrade --keep-generated
+ddev exec bin/magento indexer:reindex

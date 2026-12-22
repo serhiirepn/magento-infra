@@ -1,0 +1,116 @@
+#!/usr/bin/env php
+<?php
+/**
+ * Harbuz: switch app/etc/env.php and app/etc/config.php between PostgreSQL and MySQL
+ *
+ * Run inside the DDEV web container:
+ *   bin/harbuz-env use pgsql|mysql     default connection := db/connection/<db>, Harbuz_Db on (pgsql) / off (mysql),
+ *                                      file caches cleared
+ *   bin/harbuz-env forget-install      remove install/date, so setup:install does not treat Magento as installed
+ *   bin/harbuz-env restore <env.php>   write a saved env.php back, keeping the current install/date
+ *
+ * Both connections are kept in env.php as db/connection/pgsql and db/connection/mysql; missing ones get the DDEV
+ * defaults (services "postgres" and "db", user/password/database "db").
+ */
+declare(strict_types=1);
+
+require __DIR__ . '/../app/autoload.php';
+
+use Magento\Framework\App\DeploymentConfig\Writer\PhpFormatter;
+
+const ENV_FILE = __DIR__ . '/../app/etc/env.php';
+const CONFIG_FILE = __DIR__ . '/../app/etc/config.php';
+
+const CONNECTIONS = [
+    'pgsql' => ['host' => 'postgres', 'port' => '5432', 'dbname' => 'db', 'username' => 'db', 'password' => 'db',
+        'active' => '1'],
+    'mysql' => ['host' => 'db', 'dbname' => 'db', 'username' => 'db', 'password' => 'db', 'model' => 'mysql4',
+        'engine' => 'innodb', 'active' => '1', 'driver_options' => [1014 => false]],
+];
+
+function fail(string $message): never
+{
+    fwrite(STDERR, $message . PHP_EOL);
+    exit(1);
+}
+
+function readConfig(string $file): array
+{
+    return is_file($file) ? (include $file) : [];
+}
+
+function writeConfig(string $file, array $data): void
+{
+    if (file_put_contents($file, (new PhpFormatter())->format($data)) === false) {
+        fail("Cannot write $file");
+    }
+}
+
+/**
+ * Whether a connection config points to PostgreSQL
+ */
+function isPgsql(array $connection): bool
+{
+    return ($connection['host'] ?? '') === CONNECTIONS['pgsql']['host'] || ($connection['port'] ?? '') === '5432';
+}
+
+$command = $argv[1] ?? '';
+switch ($command) {
+    case 'use':
+        $db = $argv[2] ?? '';
+        if (!isset(CONNECTIONS[$db])) {
+            fail('Usage: bin/harbuz-env use pgsql|mysql');
+        }
+        $env = readConfig(ENV_FILE);
+        $connections = $env['db']['connection'] ?? [];
+        // Keep what the current default connection is, before replacing it
+        if (isset($connections['default'])) {
+            $current = isPgsql($connections['default']) ? 'pgsql' : 'mysql';
+            $connections[$current] ??= $connections['default'];
+        }
+        foreach (CONNECTIONS as $name => $defaults) {
+            $connections[$name] ??= $defaults;
+        }
+        $connections['default'] = $connections[$db];
+        $env['db']['connection'] = $connections;
+        $env['db']['table_prefix'] ??= '';
+        $env['resource']['default_setup']['connection'] ??= 'default';
+        writeConfig(ENV_FILE, $env);
+
+        $config = readConfig(CONFIG_FILE);
+        if (isset($config['modules'])) {
+            $config['modules']['Harbuz_Db'] = $db === 'pgsql' ? 1 : 0;
+            writeConfig(CONFIG_FILE, $config);
+        }
+        // The cached DI config belongs to the other adapter: bin/magento cache:flush could not even boot with it
+        foreach (['var/cache', 'var/page_cache', 'generated/metadata'] as $dir) {
+            exec('rm -rf ' . escapeshellarg(__DIR__ . "/../$dir") . '/*');
+        }
+        echo "Default connection: $db ({$connections['default']['host']}), Harbuz_Db "
+            . ($db === 'pgsql' ? 'enabled' : 'disabled') . PHP_EOL;
+        break;
+
+    case 'forget-install':
+        $env = readConfig(ENV_FILE);
+        unset($env['install']);
+        if ($env) {
+            writeConfig(ENV_FILE, $env);
+        }
+        break;
+
+    case 'restore':
+        $saved = $argv[2] ?? '';
+        if (!is_file($saved)) {
+            fail('Usage: bin/harbuz-env restore <saved env.php>');
+        }
+        $env = readConfig($saved);
+        $current = readConfig(ENV_FILE);
+        if (isset($current['install'])) {
+            $env['install'] = $current['install'];
+        }
+        writeConfig(ENV_FILE, $env);
+        break;
+
+    default:
+        fail('Usage: bin/harbuz-env use pgsql|mysql | forget-install | restore <saved env.php>');
+}
