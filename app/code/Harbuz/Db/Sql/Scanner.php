@@ -11,11 +11,13 @@ class Scanner
 {
     /**
      * SQL that must be copied verbatim: string literals, quoted identifiers, comments, dollar-quoted strings
+     *
+     * Possessive, as long texts (over 8 KB) exhaust the PCRE stack otherwise and would be scanned as SQL.
      */
     private const VERBATIM_PATTERN = '/\G(?:'
-        . '[Ee]\'(?:\\\\.|[^\'\\\\]|\'\')*\''
-        . '|\'(?:[^\']|\'\')*\''
-        . '|"(?:[^"]|"")*"'
+        . '[Ee]\'(?:[^\'\\\\]++|\\\\.|\'\')*+\''
+        . '|\'(?:[^\']++|\'\')*+\''
+        . '|"(?:[^"]++|"")*+"'
         . '|--[^\n]*'
         . '|\/\*.*?\*\/'
         . '|\$((?:[A-Za-z_]\w*)?)\$.*?\$\1\$'
@@ -113,5 +115,28 @@ class Scanner
             $i++;
         }
         return $masked;
+    }
+
+    /**
+     * Check whether SQL ends in "x BETWEEN y", so that a following AND belongs to BETWEEN
+     *
+     * @param string $sql
+     * @return bool
+     */
+    public function endsInBetween(string $sql): bool
+    {
+        $masked = $this->mask($sql);
+        $topLevel = '';
+        $depth = 0;
+        for ($i = strlen($masked) - 1; $i >= 0; $i--) {
+            if ($masked[$i] === ')') {
+                $depth++;
+            } elseif ($masked[$i] === '(' && --$depth < 0) {
+                break;
+            } elseif ($depth === 0) {
+                $topLevel = $masked[$i] . $topLevel;
+            }
+        }
+        return (bool)preg_match('/\bBETWEEN\b(?!.*\b(?:AND|OR)\b)/is', $topLevel);
     }
 }

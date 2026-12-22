@@ -20,7 +20,6 @@ add a row to `CHANGELOG.md`.
 Found by the integration tests (#6 and #7 are the next to be fixed):
 
 - [#2](https://github.com/serhiirepn/magento-infra/issues/2) GROUP BY: additional_table.attribute_id is selected but not grouped
-- [#4](https://github.com/serhiirepn/magento-infra/issues/4) A number used as a condition: WHERE (entity_id)
 - [#5](https://github.com/serhiirepn/magento-infra/issues/5) Double-quoted string literal is read as an identifier
 - [#6](https://github.com/serhiirepn/magento-infra/issues/6) GROUP BY: aggregate next to a plain column without any GROUP BY
 - [#7](https://github.com/serhiirepn/magento-infra/issues/7) GROUP BY: expression in ORDER BY is not grouped

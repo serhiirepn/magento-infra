@@ -73,4 +73,13 @@ class ScannerTest extends TestCase
     {
         $this->assertSame('ANALYZE TABLE xxxxx', $this->scanner->mask('ANALYZE TABLE "a b"', 'x'));
     }
+
+    public function testLongLiteralsAreMasked(): void
+    {
+        $text = str_repeat("it''s a text / ", 20000);
+        foreach (["'%s'", "E'%s'", '"%s"'] as $format) {
+            $literal = sprintf($format, $text);
+            $this->assertSame(strlen($literal), (new Scanner())->verbatimEnd($literal, 0));
+        }
+    }
 }

@@ -36,6 +36,16 @@ class FunctionMapperTest extends TestCase
                 'SELECT LEAST(a + ?, 1) FROM t',
                 'SELECT LEAST(a + ?, 1) FROM t',
             ],
+            'if with a number and a condition' => [
+                'SELECT IF(a = 1, 0, MAX(b) = 0 AND c = 1), IF(a = 1, b = 1, c = 1), IF(a = 1, b = 1, NULL) FROM t',
+                'SELECT (CASE WHEN a = 1 THEN 0 ELSE (MAX(b) = 0 AND c = 1)::integer END),'
+                    . ' (CASE WHEN a = 1 THEN b = 1 ELSE c = 1 END), (CASE WHEN a = 1 THEN b = 1 ELSE NULL END) FROM t',
+            ],
+            'if with case and subquery' => [
+                'SELECT IF(a = 1, 0, CASE WHEN b = 1 THEN 2 END), IF(a = 1, 0, (SELECT c FROM d WHERE e = 1)) FROM t',
+                'SELECT (CASE WHEN a = 1 THEN 0 ELSE CASE WHEN b = 1 THEN 2 END END),'
+                    . ' (CASE WHEN a = 1 THEN 0 ELSE (SELECT c FROM d WHERE e = 1) END) FROM t',
+            ],
             'sum as operand of and' => [
                 'SELECT (CASE WHEN (MIN(a) >= 0 AND SUM(b)) OR c = 1 THEN 1 ELSE 0 END) FROM t',
                 'SELECT (CASE WHEN (MIN(a) >= 0 AND (SUM(b) <> 0)) OR c = 1 THEN 1 ELSE 0 END) FROM t',

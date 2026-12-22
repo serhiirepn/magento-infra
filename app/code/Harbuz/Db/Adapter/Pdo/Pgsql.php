@@ -28,6 +28,7 @@ use Magento\Framework\Setup\SchemaListener;
 use Magento\Framework\Stdlib\DateTime;
 use Magento\Framework\Stdlib\StringUtils;
 use Harbuz\Db\SelectFactory as PgsqlSelectFactory;
+use Harbuz\Db\Sql\ConditionMapper;
 use Harbuz\Db\Sql\DivisionMapper;
 use Harbuz\Db\Sql\EmptyNumberFixer;
 use Harbuz\Db\Sql\FunctionMapper;
@@ -416,6 +417,11 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
     private $divisionMapper;
 
     /**
+     * @var ConditionMapper
+     */
+    private $conditionMapper;
+
+    /**
      * @var EmptyNumberFixer
      */
     private $emptyNumberFixer;
@@ -513,6 +519,7 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
      * @param SyntaxMapper|null $syntaxMapper
      * @param UngroupedReferenceWrapper|null $ungroupedReferenceWrapper
      * @param DivisionMapper|null $divisionMapper
+     * @param ConditionMapper|null $conditionMapper
      */
     public function __construct(
         StringUtils $string,
@@ -527,7 +534,8 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
         ?Scanner $scanner = null,
         ?SyntaxMapper $syntaxMapper = null,
         ?UngroupedReferenceWrapper $ungroupedReferenceWrapper = null,
-        ?DivisionMapper $divisionMapper = null
+        ?DivisionMapper $divisionMapper = null,
+        ?ConditionMapper $conditionMapper = null
     ) {
         $this->pid = getmypid();
         $this->string = $string;
@@ -541,6 +549,7 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
         $this->scanner = $scanner ?? new Scanner();
         $this->syntaxMapper = $syntaxMapper ?? new SyntaxMapper($this->scanner);
         $this->divisionMapper = $divisionMapper ?? new DivisionMapper($this->scanner);
+        $this->conditionMapper = $conditionMapper ?? new ConditionMapper($this->scanner);
         $this->ungroupedReferenceWrapper = $ungroupedReferenceWrapper ?? new UngroupedReferenceWrapper($this->scanner);
         $this->exceptionMap = [
             // unique_violation
@@ -1195,6 +1204,7 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
         $sql = $this->syntaxMapper->map($sql);
         $sql = $this->functionMapper->map($sql);
         $sql = $this->divisionMapper->map($sql);
+        $sql = $this->conditionMapper->map($sql);
         // EAV attribute values of different types are united; see UnionValueCaster
         $sql = $this->unionValueCaster->cast($sql);
         if (!is_array($bind)) {
@@ -5673,6 +5683,7 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
         } else {
             $condition = $this->functionMapper->toCondition((string)$expression);
         }
+        list($true, $false) = $this->functionMapper->toCaseValues((string)$true, (string)$false);
         $expression = sprintf("CASE WHEN %s THEN %s ELSE %s END", $condition, $true, $false);
 
         return new \Zend_Db_Expr($this->asFunctionCall($expression));

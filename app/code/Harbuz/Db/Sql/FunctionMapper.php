@@ -250,6 +250,40 @@ class FunctionMapper
     }
 
     /**
+     * Give both values of a CASE the same type when one is a condition, e.g. "CASE WHEN a THEN 0 ELSE b = 1 END"
+     *
+     * MySQL returns 1 or 0 for the condition; PostgreSQL does not mix booleans and numbers.
+     *
+     * @param string $true
+     * @param string $false
+     * @return string[]
+     */
+    public function toCaseValues(string $true, string $false): array
+    {
+        $values = [$true, $false];
+        $isCondition = array_map([$this, 'isConditionValue'], $values);
+        if ($isCondition[0] !== $isCondition[1]) {
+            $key = $isCondition[0] ? 0 : 1;
+            if (!preg_match('/^\s*(?:NULL|TRUE|FALSE)\s*$/i', $values[1 - $key])) {
+                // No "CAST(... AS ...)", see toCondition()
+                $values[$key] = sprintf('(%s)::integer', $values[$key]);
+            }
+        }
+        return $values;
+    }
+
+    /**
+     * Check whether a value is a condition; operators inside of CASE and subqueries do not count
+     *
+     * @param string $value
+     * @return bool
+     */
+    private function isConditionValue(string $value): bool
+    {
+        return !preg_match('/^[\s(]*(?:CASE|SELECT)\b/i', $value) && $this->isCondition($value);
+    }
+
+    /**
      * Rewrite all supported function calls in an SQL fragment
      *
      * @param string $sql
@@ -440,30 +474,7 @@ class FunctionMapper
         ) {
             return false;
         }
-        return strcasecmp($matches[1], 'AND') !== 0 || !$this->endsInBetween(substr($before, 0, -3));
-    }
-
-    /**
-     * Check whether SQL ends in "x BETWEEN y", so that a following AND belongs to BETWEEN
-     *
-     * @param string $sql
-     * @return bool
-     */
-    private function endsInBetween(string $sql): bool
-    {
-        $masked = $this->scanner->mask($sql);
-        $topLevel = '';
-        $depth = 0;
-        for ($i = strlen($masked) - 1; $i >= 0; $i--) {
-            if ($masked[$i] === ')') {
-                $depth++;
-            } elseif ($masked[$i] === '(' && --$depth < 0) {
-                break;
-            } elseif ($depth === 0) {
-                $topLevel = $masked[$i] . $topLevel;
-            }
-        }
-        return (bool)preg_match('/\bBETWEEN\b(?!.*\b(?:AND|OR)\b)/is', $topLevel);
+        return strcasecmp($matches[1], 'AND') !== 0 || !$this->scanner->endsInBetween(substr($before, 0, -3));
     }
 
     /**
@@ -552,7 +563,7 @@ class FunctionMapper
     private function mapIf(array $args)
     {
         return count($args) === 3
-            ? sprintf('(CASE WHEN %s THEN %s ELSE %s END)', $this->toCondition($args[0]), $args[1], $args[2])
+            ? sprintf('(CASE WHEN %s THEN %s ELSE %s END)', $this->toCondition($args[0]), ...$this->toCaseValues($args[1], $args[2]))
             : null;
     }
 
