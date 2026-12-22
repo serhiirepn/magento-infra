@@ -1,5 +1,5 @@
 # Stock Magento integration tests (subset pg-p02) on PostgreSQL and MariaDB, in chunks by module.
-# See app/code/Harbuz/docs/test-plan.md. Needs the repository secrets MAGENTO_PUBLIC_KEY and MAGENTO_PRIVATE_KEY
+# See app/code/Harbuz/docs/README.md (Testing). Needs the repository secrets MAGENTO_PUBLIC_KEY and MAGENTO_PRIVATE_KEY
 # (repo.magento.com). Not run for pull requests: secrets must not reach code from forks.
 name: Integration tests
 

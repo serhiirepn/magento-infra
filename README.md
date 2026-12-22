@@ -58,4 +58,4 @@ cd dev/tests/integration
 ../../../vendor/bin/phpunit -c phpunit.mysql.xml        # MariaDB baseline
 ```
 
-See [app/code/Harbuz/docs/test-plan.md](app/code/Harbuz/docs/test-plan.md).
+See [app/code/Harbuz/docs/README.md](app/code/Harbuz/docs/README.md#testing).
