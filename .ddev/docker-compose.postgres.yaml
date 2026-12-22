@@ -26,3 +26,4 @@ services:
 volumes:
   postgres:
     name: "${DDEV_SITENAME}_postgres"
+    external: true

@@ -1,0 +1,92 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * PostgreSQL database adapter for Magento
+ */
+-->
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:framework:ObjectManager/etc/config.xsd">
+    <preference for="Magento\Framework\App\ResourceConnection\ConnectionAdapterInterface" type="Harbuz\Db\Model\ResourceModel\Type\Db\Pdo\Pgsql"/>
+    <preference for="Magento\Framework\DB\Adapter\SqlVersionProvider" type="Harbuz\Db\Adapter\SqlVersionProvider"/>
+    <preference for="Magento\Framework\Mview\TriggerCleaner" type="Harbuz\Db\Mview\TriggerCleaner"/>
+    <!-- "db" lock provider: advisory locks instead of GET_LOCK() -->
+    <preference for="Magento\Framework\Lock\Backend\Database" type="Harbuz\Db\Lock\Backend\Database"/>
+    <preference for="Magento\Framework\DB\Ddl\Sequence" type="Harbuz\Db\Ddl\Sequence"/>
+    <!-- Core SelectFactory builds Magento\Framework\DB\Select, which only accepts the MySQL adapter (FieldDataConverter) -->
+    <preference for="Magento\Framework\DB\SelectFactory" type="Harbuz\Db\SelectFactory"/>
+    <!-- CREATE TEMPORARY TABLE ... ENGINE=... IGNORE (SELECT ...) of the URL rewrite maps -->
+    <preference for="Magento\Framework\DB\TemporaryTableService" type="Harbuz\Db\TemporaryTableService"/>    <!-- Reset the connection late, like the MySQL adapter (matched by class hierarchy, which no longer includes it) -->
+    <type name="Magento\Framework\ObjectManager\Resetter\WeakMapSorter">
+        <arguments>
+            <argument name="sortOrder" xsi:type="array">
+                <item name="Harbuz\Db\Adapter\Pdo\Pgsql" xsi:type="number">9999</item>
+            </argument>
+        </arguments>
+    </type>
+
+    <!-- Declarative schema -->
+    <!-- Varchar columns stored as citext: case-insensitive like MySQL _ci collations (see docs/driver-gaps.md) -->
+    <type name="Harbuz\Db\Setup\Declaration\Schema\CaseInsensitiveColumns">
+        <arguments>
+            <argument name="columns" xsi:type="array">
+                <item name="sku" xsi:type="string">*.sku</item>
+                <item name="customer_email" xsi:type="string">customer_entity.email</item>
+                <item name="admin_email" xsi:type="string">admin_user.email</item>
+                <item name="admin_username" xsi:type="string">admin_user.username</item>
+                <item name="subscriber_email" xsi:type="string">newsletter_subscriber.subscriber_email</item>
+                <item name="request_path" xsi:type="string">url_rewrite.request_path</item>
+                <item name="coupon_code" xsi:type="string">salesrule_coupon.code</item>
+                <item name="store_code" xsi:type="string">store.code</item>
+                <item name="store_group_code" xsi:type="string">store_group.code</item>
+                <item name="website_code" xsi:type="string">store_website.code</item>
+            </argument>
+        </arguments>
+    </type>
+    <preference for="Magento\Framework\Setup\Declaration\Schema\Db\DbSchemaReaderInterface" type="Harbuz\Db\Setup\Declaration\Schema\Db\DbSchemaReader"/>
+    <preference for="Magento\Framework\Setup\Declaration\Schema\Db\DbSchemaWriterInterface" type="Harbuz\Db\Setup\Declaration\Schema\Db\DbSchemaWriter"/>
+    <preference for="Magento\Framework\Setup\Declaration\Schema\Comparator" type="Harbuz\Db\Setup\Declaration\Schema\Comparator"/>
+    <virtualType name="Harbuz\Db\Setup\Declaration\Schema\Db\StatementFactory" type="Magento\Framework\Setup\Declaration\Schema\Db\StatementFactory">
+        <arguments>
+            <argument name="className" xsi:type="string">Harbuz\Db\Setup\Declaration\Schema\Db\Statement</argument>
+            <argument name="referenceClassName" xsi:type="string">Harbuz\Db\Setup\Declaration\Schema\Db\ReferenceStatement</argument>
+        </arguments>
+    </virtualType>
+    <type name="Harbuz\Db\Setup\Declaration\Schema\Db\DbSchemaWriter">
+        <arguments>
+            <argument name="statementFactory" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\StatementFactory</argument>
+        </arguments>
+    </type>
+    <!-- Replaces every MySQL definition processor -->
+    <type name="Magento\Framework\Setup\Declaration\Schema\Db\DefinitionAggregator">
+        <arguments>
+            <argument name="definitionProcessors" xsi:type="array">
+                <item name="boolean" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="int" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="smallint" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="tinyint" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="bigint" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="decimal" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="float" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="double" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="text" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="blob" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="mediumblob" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="longblob" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="mediumtext" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="longtext" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="datetime" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="date" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="timestamp" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="char" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="varchar" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="binary" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="varbinary" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="json" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="index" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="unique" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="primary" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="constraint" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+                <item name="reference" xsi:type="object">Harbuz\Db\Setup\Declaration\Schema\Db\DefinitionProcessor</item>
+            </argument>
+        </arguments>
+    </type>
+</config>

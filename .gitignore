@@ -26,7 +26,7 @@
 /setup/config/*
 !/setup/config/autoload/
 /setup/config/autoload/*
-!/setup/config/autoload/horobyna.global.php
+!/setup/config/autoload/harbuz.global.php
 /phpserver/
 /pub/errors/
 /pub/opt/
