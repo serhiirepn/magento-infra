@@ -16,6 +16,7 @@ namespace Harbuz\Db\Sql;
  * - "string" literals that cannot be identifiers   'string' (mapDoubleQuotedLiterals(), before identifier translation)
  * - CREATE [OR REPLACE] [ALGORITHM = a] [DEFINER = d] [SQL SECURITY s] VIEW   CREATE [OR REPLACE] VIEW
  *   (PostgreSQL views have no such clauses; MSI stock views)
+ * - ~0   18446744073709551615: core uses it as the largest number in LEAST(), PostgreSQL integers are signed (-1)
  * - JOIN t AS "mixedCase" ON mixedCase.id = ...   "mixedCase".id: PostgreSQL folds the unquoted name to lower case
  *
  * Literals, quoted identifiers and comments are left untouched. A statement that does not match the supported
@@ -31,6 +32,13 @@ class SyntaxMapper
     private const REGEXP_CHECK = '/\b(?:REGEXP|RLIKE)\b/i';
     private const DML_LIMIT_CHECK = '/^\s*(?:UPDATE|DELETE)\b.*\bLIMIT\b/is';
     private const VIEW_OPTIONS_CHECK = '/^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:ALGORITHM|DEFINER|SQL\s+SECURITY)\b/i';
+
+    /**
+     * Bitwise NOT of zero; not the operators !~ and ~~
+     */
+    private const MAX_NUMBER_PATTERN = '/(?<![!~])~\s*0(?![\w.])/';
+
+    private const MAX_NUMBER = '18446744073709551615';
 
     /**
      * Quoted alias with an upper case letter
@@ -91,6 +99,9 @@ class SyntaxMapper
             $sql = $this->replaceMatches($sql, self::VIEW_OPTIONS_PATTERN, fn ($match) => $match[1][0]);
         }
         $sql = $this->quoteMixedCaseAliases($sql);
+        if (preg_match(self::MAX_NUMBER_PATTERN, $sql)) {
+            $sql = $this->replaceMatches($sql, self::MAX_NUMBER_PATTERN, fn () => self::MAX_NUMBER);
+        }
         if (preg_match(self::INDEX_HINT_CHECK, $sql)) {
             $sql = $this->replaceMatches($sql, self::INDEX_HINT_PATTERN, fn () => '');
         }

@@ -41,6 +41,15 @@ class SyntaxMapperTest extends TestCase
                 "SELECT 'a REGEXP b' FROM t",
                 "SELECT 'a REGEXP b' FROM t",
             ],
+            'largest number' => [
+                'SELECT LEAST(price, COALESCE(t.price, ~0), CASE WHEN a THEN b ELSE ~0 END) FROM t WHERE a = ~ 0',
+                'SELECT LEAST(price, COALESCE(t.price, 18446744073709551615), '
+                    . 'CASE WHEN a THEN b ELSE 18446744073709551615 END) FROM t WHERE a = 18446744073709551615',
+            ],
+            'not the largest number' => [
+                "SELECT ~1, ~01, ~0.5, '~0' FROM t WHERE a !~0 AND b ~~0",
+                "SELECT ~1, ~01, ~0.5, '~0' FROM t WHERE a !~0 AND b ~~0",
+            ],
             'index hint' => [
                 'SELECT * FROM t FORCE INDEX (idx_a) WHERE a = 1',
                 'SELECT * FROM t WHERE a = 1',
