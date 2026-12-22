@@ -148,6 +148,12 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
         . '\s*;?\s*$/is';
 
     /**
+     * MySQL "DROP DATABASE [IF EXISTS] name" and "CREATE DATABASE [IF NOT EXISTS] name"
+     */
+    private const MYSQL_DATABASE_PATTERN = '/^\s*(DROP|CREATE)\s+DATABASE\s+(IF\s+(?:NOT\s+)?EXISTS\s+)?'
+        . '([`"]?)([^`"\s;]+)\3\s*;?\s*$/i';
+
+    /**
      * MySQL "CREATE [TEMPORARY] TABLE [IF NOT EXISTS] new LIKE old", also with "(LIKE old)"
      */
     private const MYSQL_CREATE_TABLE_LIKE_PATTERN = '/^\s*CREATE\s+(TEMPORARY\s+)?TABLE\s+(IF\s+NOT\s+EXISTS\s+)?'
@@ -730,11 +736,12 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
             $this->_connection->exec('SET search_path TO ' . $this->quoteIdentifier($this->_config['schema']));
         }
 
-        if (!$this->_connectionFlagsSet) {
-            // Emulated prepares let PostgreSQL infer parameter types from the quoted literals, as MySQL does
-            $this->_connection->setAttribute(\PDO::ATTR_EMULATE_PREPARES, true);
-            $this->_connectionFlagsSet = true;
-        }
+        // Emulated prepares let PostgreSQL infer parameter types from the quoted literals, as MySQL does (and
+        // let EmptyNumberFixer locate a '' value). The attribute belongs to the PDO object, so it is set on every
+        // connect: after closeConnection() or a reconnect, a new PDO object would use server-side prepares, where
+        // '' bound for an integer fails ("unnamed portal parameter $1 = ''") and cannot be fixed.
+        $this->_connection->setAttribute(\PDO::ATTR_EMULATE_PREPARES, true);
+        $this->_connectionFlagsSet = true;
 
         if (isset($this->_config['initStatements'])) {
             $statements = $this->_splitMultiQuery($this->_config['initStatements']);
@@ -1169,6 +1176,8 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
             $sql = $this->getShowVariablesSql($matches[2] ?? null);
         } elseif (preg_match('/^\s*(?:SHOW|DROP)\s+(?:CREATE\s+)?TRIGGERS?\b/i', (string) $sql)) {
             $sql = $this->translateTriggerStatement((string) $sql);
+        } elseif (preg_match(self::MYSQL_DATABASE_PATTERN, (string) $sql, $matches)) {
+            $sql = $this->translateDatabaseStatement((string) $sql, strtoupper($matches[1]), $matches[4]);
         } elseif (preg_match(self::MYSQL_CREATE_TABLE_LIKE_PATTERN, (string) $sql, $matches)) {
             $sql = $this->getCreateTableLikeSql(!empty($matches[1]), !empty($matches[2]), $matches[3], $matches[5]);
         }
@@ -1368,6 +1377,31 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
                 $trigger['oid']
             )
             : sprintf('DROP TRIGGER %s ON %s', $this->quoteIdentifier($trigger['tgname']), $trigger['table_name']);
+    }
+
+    /**
+     * "DROP/CREATE DATABASE" of the connected database: the schema of the connection instead
+     *
+     * MySQL drops and recreates the database the connection is using (Installer::cleanupDb(), setup:uninstall,
+     * integration test cleanup); PostgreSQL cannot drop the open database. The objects of a Magento
+     * installation are in the schema of the connection ("schema" option, default public), so that schema is
+     * dropped and recreated. Statements on other databases are left alone.
+     *
+     * @param string $sql
+     * @param string $verb DROP or CREATE
+     * @param string $name
+     * @return string
+     */
+    private function translateDatabaseStatement(string $sql, string $verb, string $name): string
+    {
+        $this->_connect();
+        if ($name !== $this->_connection->query('SELECT current_database()')->fetchColumn()) {
+            return $sql;
+        }
+        $schema = $this->quoteIdentifier($this->_config['schema'] ?? 'public');
+        return $verb === 'DROP'
+            ? "DROP SCHEMA IF EXISTS {$schema} CASCADE"
+            : "CREATE SCHEMA IF NOT EXISTS {$schema}";
     }
 
     /**
@@ -1589,6 +1623,13 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
             return $select;
         }
 
+        if (!$areStarsGrouped && $hasAggregate) {
+            $expanded = $this->aggregateUngroupedStars($columns, $from, $isGrouped);
+            if ($expanded !== null) {
+                $columns = $expanded;
+                $areStarsGrouped = true;
+            }
+        }
         if (!$areStarsGrouped) {
             if ($hasAggregate || $select->getPart(Select::ORDER)) {
                 return $select;
@@ -1608,7 +1649,7 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
             );
         }
 
-        $isChanged = false;
+        $isChanged = $columns !== $select->getPart(Select::COLUMNS);
         foreach ($columns as $key => list($correlationName, $column, $alias)) {
             if ($column === '*' || $isGroupedAlias($alias)) {
                 continue;
@@ -1693,6 +1734,48 @@ class Pgsql extends \Zend_Db_Adapter_Pdo_Pgsql implements AdapterInterface, Rese
             }
         }
         return false;
+    }
+
+    /**
+     * Replace "alias.*" of a table whose primary key is not grouped by its columns, aggregated
+     *
+     * Next to an aggregate, MySQL (without ONLY_FULL_GROUP_BY) returns the columns of any row of the group, e.g.
+     * ConfigurableProduct LockValidator: COUNT(...) with the "entity".* that join() adds, grouped by attribute_id.
+     * Grouped columns stay as they are; the others become MIN(column), or (ARRAY_AGG(column))[1] for types
+     * PostgreSQL has no MIN() for.
+     *
+     * @param array $columns COLUMNS part
+     * @param array $from FROM part
+     * @param callable $isGrouped
+     * @return array|null the new COLUMNS part, null when a star is not of a table that can be described
+     */
+    private function aggregateUngroupedStars(array $columns, array $from, callable $isGrouped): ?array
+    {
+        $result = [];
+        foreach ($columns as $entry) {
+            [$correlationName, $column] = $entry;
+            if ($column !== '*' || $this->isPrimaryKeyGrouped($from[$correlationName] ?? null, $correlationName, $isGrouped)) {
+                $result[] = $entry;
+                continue;
+            }
+            $table = $from[$correlationName] ?? null;
+            if (!$table || !is_string($table['tableName'])) {
+                return null;
+            }
+            foreach ($this->describeTable($table['tableName'], $table['schema']) as $name => $description) {
+                if ($isGrouped($correlationName, $name)) {
+                    $result[] = [$correlationName, $name, null];
+                    continue;
+                }
+                $type = strtolower((string)($description['PG_TYPE'] ?? $description['DATA_TYPE'] ?? ''));
+                $reference = $this->quoteIdentifier([$correlationName, $name]);
+                $aggregated = in_array($type, ['json', 'jsonb', 'boolean', 'bool', 'bytea', 'tsvector', 'xml', 'point'], true)
+                    ? sprintf('(ARRAY_AGG(%s))[1]', $reference)
+                    : sprintf('MIN(%s)', $reference);
+                $result[] = [null, new \Zend_Db_Expr($aggregated), $name];
+            }
+        }
+        return $result;
     }
 
     /**
