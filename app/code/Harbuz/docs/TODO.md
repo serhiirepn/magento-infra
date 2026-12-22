@@ -6,9 +6,6 @@ add a row to `CHANGELOG.md`.
 
 ## Left of P0.2 (tests on both databases)
 
-- [ ] Get one `pg-p02` run in which every chunk runs on both databases. In the newest run the PostgreSQL job of
-  `catalog-other` did not start (Docker error on the GitHub runner). Results: `test-runs/2026-12-22.md`. P0.2 logs PG-only
-  failures; it does not have to fix them.
 - [ ] API-functional tests on both databases: REST `Catalog, Sales, Quote`, GraphQL `Catalog, Quote`.
   `WebApiApplication` installs into the real `app/etc`: back up `env.php` and `config.php` first and restore them
   afterwards. `TESTS_BASE_URL` must be reachable from the web container.
@@ -45,7 +42,7 @@ Migration with pgloader:
 ## Failures with an unclear cause
 
 From the [`pg-p02` run of 04559d2df](https://github.com/serhiirepn/magento-infra/actions/runs/51156823372) (2026-12-22):
-119 tests fail only on PostgreSQL. 62 of them belong to the issues above, the other 57 are listed here. Each becomes an issue
+124 tests fail only on PostgreSQL. 65 of them belong to the issues above, the other 59 are listed here. Each becomes an issue
 once its cause is known. All of them pass on MariaDB.
 
 | # | Symptom | Where | Tests |
@@ -63,10 +60,8 @@ once its cause is known. All of them pass on MariaDB.
 | U14 | Multiselect index has 9 rows instead of 3 | `Indexer\Eav\SourceTest` | 2 |
 | U15 | `relation "catalog_product_flat_1" does not exist` | `Product\Flat\Action` `RelationTest`, `RowsTest` | 2 |
 | U16 | `ON CONFLICT DO UPDATE command cannot affect row a second time` | `SourceDeductionForVirtualProductsOnMultiStockTest` | 2 |
-| U17 | One test each, not analysed | `CollectionTest::testSetVisibility`, `AssignStatusToProductTest`, `Order\Grid\CollectionTest`, `FulltextFilterPluginTest`, `Attribute\Entity\AttributeTest`, `WebsiteAttributesSynchronizerTest`, `PlaceOrderOnAdditionalStockTest` | 7 |
-
-`catalog-other` had 5 more failures in the run before: 3 of #5 and 2 with `max(): Argument #1 ($value) must contain at least
-one element` (`LimitTotalNumberOfProductsTest`).
+| U17 | `max(): Argument #1 ($value) must contain at least one element` in `Ui\DataProvider\Product\ProductCollection`: reads the column `rows` of `EXPLAIN`, which only MySQL returns | `LimitTotalNumberOfProductsTest` | 2 |
+| U18 | One test each, not analysed | `CollectionTest::testSetVisibility`, `AssignStatusToProductTest`, `Order\Grid\CollectionTest`, `FulltextFilterPluginTest`, `Attribute\Entity\AttributeTest`, `WebsiteAttributesSynchronizerTest`, `PlaceOrderOnAdditionalStockTest` | 7 |
 
 From the [`pg-driver` run](https://github.com/serhiirepn/magento-infra/actions/runs/51156823253) of the same commit: 18 tests
 fail only on PostgreSQL. None has an issue yet.
