@@ -1,0 +1,38 @@
+# Tests that use the database adapter directly: framework, EAV, indexer and setup.
+# Needs the repository secrets MAGENTO_PUBLIC_KEY and MAGENTO_PRIVATE_KEY (repo.magento.com). Not run for pull requests:
+# secrets must not reach code from forks.
+name: Driver tests (pg-driver)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/driver-tests.yml
+      - .github/workflows/run-chunks.yml
+      - .github/scripts/**
+      - app/code/Harbuz/**
+      - '!app/code/Harbuz/docs/**'
+      - dev/tests/integration/**
+      - setup/config/autoload/harbuz.global.php
+      - composer.lock
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pg-driver-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    name: pg-driver
+    uses: ./.github/workflows/run-chunks.yml
+    secrets:
+      MAGENTO_PUBLIC_KEY: ${{ secrets.MAGENTO_PUBLIC_KEY }}
+      MAGENTO_PRIVATE_KEY: ${{ secrets.MAGENTO_PRIVATE_KEY }}
+    with:
+      chunks: |
+        driver-framework: testsuite/Magento/Framework/DB testsuite/Magento/Framework/Model testsuite/Magento/Framework/Mview/!(View) testsuite/Magento/Framework/Data testsuite/Magento/Framework/Lock testsuite/Magento/Framework/Setup
+        driver-modules: testsuite/Magento/Eav testsuite/Magento/Indexer testsuite/Magento/Setup ../../../app/code/Harbuz/*/Test/Integration
+        # On its own: SubscriptionTest leaves triggers behind that make the tests after it fail
+        driver-mview-view: testsuite/Magento/Framework/Mview/View

@@ -1,13 +1,15 @@
-# Stock Magento integration tests (subset pg-p02) on PostgreSQL and MariaDB, in chunks by module.
-# See app/code/Harbuz/docs/README.md (Testing). Needs the repository secrets MAGENTO_PUBLIC_KEY and MAGENTO_PRIVATE_KEY
-# (repo.magento.com). Not run for pull requests: secrets must not reach code from forks.
-name: Integration tests
+# Catalog, CatalogSearch, CatalogRule, Sales and Inventory: the modules of roadmap task P0.2 (about 30 minutes).
+# Skipped when the message of the pushed commit contains [skip p02].
+# Needs the repository secrets MAGENTO_PUBLIC_KEY and MAGENTO_PRIVATE_KEY (repo.magento.com). Not run for pull requests:
+# secrets must not reach code from forks.
+name: Integration tests (pg-p02)
 
 on:
   workflow_dispatch:
   push:
     paths:
       - .github/workflows/integration-tests.yml
+      - .github/workflows/run-chunks.yml
       - .github/scripts/**
       - app/code/Harbuz/**
       - '!app/code/Harbuz/docs/**'
@@ -19,240 +21,35 @@ permissions:
   contents: read
 
 concurrency:
-  group: integration-${{ github.ref }}
+  group: pg-p02-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # The repository has no vendor/ and no core files (dev/, lib/, setup/...): composer install creates both. This job
-  # checks that and fills the download cache; the other jobs repeat the install from the cache. vendor/ is not shared
-  # as an artifact, since anyone can download the artifacts of a public repository.
-  composer:
-    name: composer install, unit tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - &setup-php
-        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
-        with:
-          php-version: '8.5'
-          extensions: bcmath, curl, dom, ftp, gd, imagick, intl, mbstring, pdo_mysql, pdo_pgsql, pgsql, soap, sockets, sodium, xsl, zip
-          ini-values: memory_limit=-1, max_input_vars=5000, opcache.enable_cli=1
-          coverage: none
-          tools: composer:v2
-      - &composer-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/composer
-          key: composer-${{ hashFiles('composer.lock') }}
-          restore-keys: composer-
-      - &composer-install
-        name: Install Magento
-        env:
-          MAGENTO_PUBLIC_KEY: ${{ secrets.MAGENTO_PUBLIC_KEY }}
-          MAGENTO_PRIVATE_KEY: ${{ secrets.MAGENTO_PRIVATE_KEY }}
-          COMPOSER_CACHE_DIR: /home/runner/.cache/composer
-        run: |
-          if [ -z "$MAGENTO_PUBLIC_KEY" ] || [ -z "$MAGENTO_PRIVATE_KEY" ]; then
-            echo '::error::Set the repository secrets MAGENTO_PUBLIC_KEY and MAGENTO_PRIVATE_KEY'
-            exit 1
-          fi
-          COMPOSER_AUTH=$(jq -nc '{"http-basic": {"repo.magento.com": {username: env.MAGENTO_PUBLIC_KEY, password: env.MAGENTO_PRIVATE_KEY}}}')
-          export COMPOSER_AUTH
-          composer install --no-interaction --no-progress --prefer-dist
-          # Core files come from the magento/magento2-base package
-          test -f app/etc/di.xml && test -d dev/tests/integration/testsuite && test -f bin/magento
-      - name: Unit tests
-        working-directory: dev/tests/unit
-        run: ../../../vendor/bin/phpunit ../../../app/code/Harbuz/Db/Test/Unit
-
-  # Fails early, before the long matrix: one sandbox install per database
-  smoke:
-    name: smoke (${{ matrix.db }})
-    needs: composer
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        db: [pgsql, mysql]
-    steps:
-      - *checkout
-      - *setup-php
-      - *composer-cache
-      - *composer-install
-      - &services
-        name: Start the database and OpenSearch
-        env:
-          DB: ${{ matrix.db }}
-        run: |
-          # The install configs use the DDEV service names
-          echo '127.0.0.1 postgres db opensearch' | sudo tee -a /etc/hosts
-          # The three parts run at the same time; the output of a part is printed when it is done
-          opensearch() {
-            docker build -q -t opensearch-magento - <<'DOCKERFILE'
-          FROM opensearchproject/opensearch:3.3.1
-          RUN for plugin in analysis-icu analysis-phonetic; do opensearch-plugin install --batch $plugin || exit 1; done
-          DOCKERFILE
-            docker run -d --name opensearch -p 9200:9200 -e discovery.type=single-node \
-              -e DISABLE_INSTALL_DEMO_CONFIG=true -e DISABLE_SECURITY_PLUGIN=true \
-              -e cluster.routing.allocation.disk.threshold_enabled=false \
-              -e cluster.max_shards_per_node=4000 \
-              -e OPENSEARCH_JAVA_OPTS='-Xms512m -Xmx512m' opensearch-magento
-          }
-          if [ "$DB" = pgsql ]; then
-            database() {
-              docker run -d --name postgres -p 5432:5432 -e POSTGRES_USER=db -e POSTGRES_PASSWORD=db \
-                -e POSTGRES_DB=magento_integration_tests postgres:17
-            }
-            client() {
-              # pg_dump must not be older than the server. The script adds the repository and updates the package lists
-              sudo apt-get install -yq postgresql-common || { sudo apt-get update -q && sudo apt-get install -yq postgresql-common; }
-              sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-              sudo apt-get install -yq postgresql-client-17
-            }
-            echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
-            ready() { docker exec postgres psql -h 127.0.0.1 -U db -d magento_integration_tests -c 'SELECT 1'; }
-          else
-            database() {
-              docker run -d --name mariadb -p 3306:3306 -e MARIADB_ROOT_PASSWORD=root mariadb:12.3 \
-                --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_520_ci \
-                --max-allowed-packet=256M --innodb-buffer-pool-size=512M
-            }
-            client() {
-              sudo apt-get update -q
-              sudo apt-get install -yq mariadb-client
-            }
-            ready() { docker exec mariadb mariadb -h 127.0.0.1 -uroot -proot -e 'CREATE DATABASE IF NOT EXISTS magento_integration_tests'; }
-          fi
-          declare -A pids
-          for part in opensearch database client; do
-            (set -e; start=$SECONDS; "$part"; echo "$part: $((SECONDS - start)) s") > "/tmp/$part.log" 2>&1 &
-            pids[$part]=$!
-          done
-          failed=
-          for part in opensearch database client; do
-            wait "${pids[$part]}" || failed="$failed $part"
-            echo "::group::$part"; cat "/tmp/$part.log"; echo '::endgroup::'
-          done
-          [ -z "$failed" ] || { echo "::error::Failed to start:$failed"; exit 1; }
-          wait_for() {
-            for _ in $(seq 60); do "$@" > /dev/null 2>&1 && return; sleep 2; done
-            echo "::error::Not ready: $*"
-            docker ps -a
-            return 1
-          }
-          wait_for ready
-          wait_for curl -fs 'http://opensearch:9200/_cluster/health?wait_for_status=yellow'
-      - name: Install a sandbox and check the harness
-        working-directory: dev/tests/integration
-        env:
-          DB: ${{ matrix.db }}
-        run: ../../../vendor/bin/phpunit -c "phpunit.$DB.xml" ../../../app/code/Harbuz/Db/Test/Integration
-
-  tests:
-    name: ${{ matrix.chunk.name }} (${{ matrix.db }})
-    needs: smoke
-    runs-on: ubuntu-24.04
-    timeout-minutes: 350
-    strategy:
-      fail-fast: false
-      matrix:
-        db: [pgsql, mysql]
-        # Paths are bash patterns (extglob), relative to dev/tests/integration
-        chunk:
-          - name: rule-search
-            paths: testsuite/Magento/CatalogRule testsuite/Magento/CatalogSearch
-          - name: catalog-model-product
-            paths: testsuite/Magento/Catalog/Model/Product
-          - name: catalog-model-files
-            paths: testsuite/Magento/Catalog/Model/*Test.php
-          - name: catalog-model-other
-            paths: testsuite/Magento/Catalog/Model/!(Product|*.php)
-          - name: catalog-block
-            paths: testsuite/Magento/Catalog/Block
-          - name: catalog-controller
-            paths: testsuite/Magento/Catalog/Controller testsuite/Magento/Catalog/controllers
-          - name: catalog-other
-            paths: testsuite/Magento/Catalog/!(Model|Block|Controller|controllers|_files)
-          - name: sales-model
-            paths: testsuite/Magento/Sales/Model
-          - name: sales-controller
-            paths: testsuite/Magento/Sales/Controller
-          - name: inventory-catalog
-            paths: ../../../vendor/magento/module-inventory-catalog/Test/Integration
-          - name: inventory-sales
-            paths: ../../../vendor/magento/module-inventory-sales/Test/Integration
-          - name: inventory-configurable-product
-            paths: ../../../vendor/magento/module-inventory-configurable-product/Test/Integration
-          - name: sales-block
-            paths: testsuite/Magento/Sales/Block
-          - name: sales-other
-            paths: testsuite/Magento/Sales/!(Model|Block|Controller|_files)
-          - name: inventory-indexer-import
-            paths: ../../../vendor/magento/module-inventory-indexer/Test/Integration ../../../vendor/magento/module-inventory-import-export/Test/Integration ../../../vendor/magento/module-inventory-reservation-cli/Test/Integration
-          - name: inventory-product-types
-            paths: ../../../vendor/magento/module-inventory-bundle-product/Test/Integration ../../../vendor/magento/module-inventory-grouped-product/Test/Integration
-          - name: inventory-other
-            paths: ../../../vendor/magento/module-inventory!(-catalog|-catalog-search|-sales|-configurable-product|-import-export|-bundle-product|-indexer|-reservation-cli|-grouped-product)/Test/Integration
-          # On its own: a test in it stops PHPUnit on PostgreSQL, and the results of the chunk are lost
-          - name: inventory-catalog-search
-            paths: ../../../vendor/magento/module-inventory-catalog-search/Test/Integration
-    steps:
-      - *checkout
-      - *setup-php
-      - *composer-cache
-      - *composer-install
-      - *services
-      - name: Run the tests
-        working-directory: dev/tests/integration
-        env:
-          DB: ${{ matrix.db }}
-          CHUNK: ${{ matrix.chunk.name }}
-          PATHS: ${{ matrix.chunk.paths }}
-        run: |
-          shopt -s extglob nullglob
-          # shellcheck disable=SC2206 # the patterns must expand
-          tests=($PATHS)
-          [ ${#tests[@]} -gt 0 ] || { echo "::error::No tests match $PATHS"; exit 1; }
-          mkdir -p "$GITHUB_WORKSPACE/results"
-          log="$GITHUB_WORKSPACE/results/$DB-$CHUNK"
-          rc=0
-          ../../../vendor/bin/phpunit -c "phpunit.$DB.xml" --log-events-text "$log.events.txt" "${tests[@]}" \
-            > "$log.log" 2>&1 || rc=$?
-          tail -n 200 "$log.log"
-          # OpenSearch out of room makes unrelated tests fail
-          if grep -qE 'maximum shards open|circuit_breaking_exception|index_create_block' "$log.events.txt"; then
-            echo '::error::OpenSearch refused requests, the results of this chunk are not valid'
-            exit 1
-          fi
-          # Failed tests (1, 2) are judged by the comparison with the other database; anything else is a crash
-          if [ "$rc" -gt 2 ]; then
-            echo "::error::PHPUnit stopped early (exit $rc)"
-            exit "$rc"
-          fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: results-${{ matrix.db }}-${{ matrix.chunk.name }}
-          path: results/
-          retention-days: 14
-          if-no-files-found: warn
-
-  compare:
-    name: PostgreSQL compared with MariaDB
-    needs: tests
-    if: ${{ !cancelled() && needs.tests.result != 'skipped' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - *checkout
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: results-*
-          path: results
-          merge-multiple: true
-      - run: python3 .github/scripts/compare-results.py results >> "$GITHUB_STEP_SUMMARY"
+  run:
+    name: pg-p02
+    if: ${{ !contains(github.event.head_commit.message || '', '[skip p02]') }}
+    uses: ./.github/workflows/run-chunks.yml
+    secrets:
+      MAGENTO_PUBLIC_KEY: ${{ secrets.MAGENTO_PUBLIC_KEY }}
+      MAGENTO_PRIVATE_KEY: ${{ secrets.MAGENTO_PRIVATE_KEY }}
+    with:
+      chunks: |
+        rule-search: testsuite/Magento/CatalogRule testsuite/Magento/CatalogSearch
+        catalog-model-product: testsuite/Magento/Catalog/Model/Product
+        catalog-model-files: testsuite/Magento/Catalog/Model/*Test.php
+        catalog-model-other: testsuite/Magento/Catalog/Model/!(Product|*.php)
+        catalog-block: testsuite/Magento/Catalog/Block
+        catalog-controller: testsuite/Magento/Catalog/Controller testsuite/Magento/Catalog/controllers
+        catalog-other: testsuite/Magento/Catalog/!(Model|Block|Controller|controllers|_files)
+        sales-model: testsuite/Magento/Sales/Model
+        sales-controller: testsuite/Magento/Sales/Controller
+        inventory-catalog: ../../../vendor/magento/module-inventory-catalog/Test/Integration
+        inventory-sales: ../../../vendor/magento/module-inventory-sales/Test/Integration
+        inventory-configurable-product: ../../../vendor/magento/module-inventory-configurable-product/Test/Integration
+        sales-block: testsuite/Magento/Sales/Block
+        sales-other: testsuite/Magento/Sales/!(Model|Block|Controller|_files)
+        inventory-indexer-import: ../../../vendor/magento/module-inventory-indexer/Test/Integration ../../../vendor/magento/module-inventory-import-export/Test/Integration ../../../vendor/magento/module-inventory-reservation-cli/Test/Integration
+        inventory-product-types: ../../../vendor/magento/module-inventory-bundle-product/Test/Integration ../../../vendor/magento/module-inventory-grouped-product/Test/Integration
+        inventory-other: ../../../vendor/magento/module-inventory!(-catalog|-catalog-search|-sales|-configurable-product|-import-export|-bundle-product|-indexer|-reservation-cli|-grouped-product)/Test/Integration
+        # On its own: a test in it stops PHPUnit on PostgreSQL, and the results of the chunk are lost
+        inventory-catalog-search: ../../../vendor/magento/module-inventory-catalog-search/Test/Integration

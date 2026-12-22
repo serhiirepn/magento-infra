@@ -65,9 +65,14 @@ the dev indices (`m2`) are left alone.
 - **OpenSearch shards:** the tests leave indices behind, two shards each. At the default limit of 1000 shards per node
   every product save fails (`maximum shards open`), on both databases, and looks like a driver bug. For long or parallel
   runs raise `cluster.max_shards_per_node` and delete the `it_*` indices of the sandbox between runs.
-- **GitHub Actions:** `.github/workflows/integration-tests.yml` runs `pg-p02` (3,357 test cases) on both databases, one
-  job per module chunk, and compares the results (`.github/scripts/compare-results.py`). It needs the repository secrets
-  `MAGENTO_PUBLIC_KEY` and `MAGENTO_PRIVATE_KEY`.
+- **GitHub Actions:** two workflows run on a push that changes the Harbuz code, the harness or `composer.lock`:
+  - `driver-tests.yml` runs `pg-driver`.
+  - `integration-tests.yml` runs `pg-p02` (3,357 test cases, about 30 minutes). To skip it, put `[skip p02]` in the
+    message of the last commit of the push.
+
+  Both only list their chunks of test paths. `run-chunks.yml` does the work: one job per chunk and database, then the
+  comparison (`.github/scripts/compare-results.py`). It needs the repository secrets `MAGENTO_PUBLIC_KEY` and
+  `MAGENTO_PRIVATE_KEY`.
 
 ### Reading the results
 
