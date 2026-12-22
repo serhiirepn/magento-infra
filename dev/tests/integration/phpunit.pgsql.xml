@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+/**
+ * Copyright 2011 Adobe
+ * All Rights Reserved.
+ */
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/12.5/phpunit.xsd"
+         colors="true"
+         columns="max"
+         beStrictAboutTestsThatDoNotTestAnything="false"
+         bootstrap="./framework/bootstrap-pgsql.php"
+         stderr="true">
+    <source>
+        <include>
+            <directory suffix=".php">../../../app/code/Magento</directory>
+            <directory suffix=".php">../../../lib/internal/Magento</directory>
+        </include>
+        <exclude>
+            <directory>../../../app/code/*/*/Test</directory>
+            <directory>../../../lib/internal/*/*/Test</directory>
+            <directory>../../../lib/internal/*/*/*/Test</directory>
+            <directory>../../../setup/src/*/*/Test</directory>
+        </exclude>
+    </source>
+    <!-- Test suites definition -->
+    <testsuites>
+        <!-- Memory tests run first to prevent influence of other tests on accuracy of memory measurements -->
+        <testsuite name="Memory Usage Tests">
+            <file>testsuite/Magento/MemoryUsageTest.php</file>
+        </testsuite>
+        <testsuite name="Magento Integration Tests Real Suite">
+            <directory>testsuite</directory>
+            <directory>../../../app/code/*/*/Test/Integration</directory>
+            <exclude>testsuite/Magento/MemoryUsageTest.php</exclude>
+        </testsuite>
+        <!-- Harbuz: adapter API, EAV, indexers, setup (~0.2k test methods) -->
+        <testsuite name="pg-driver">
+            <directory>testsuite/Magento/Framework/DB</directory>
+            <directory>testsuite/Magento/Framework/Model</directory>
+            <directory>testsuite/Magento/Framework/Mview</directory>
+            <directory>testsuite/Magento/Framework/Data</directory>
+            <directory>testsuite/Magento/Framework/Lock</directory>
+            <directory>testsuite/Magento/Framework/Setup</directory>
+            <directory>testsuite/Magento/Eav</directory>
+            <directory>testsuite/Magento/Indexer</directory>
+            <directory>testsuite/Magento/Setup</directory>
+            <directory>../../../app/code/Harbuz/*/Test/Integration</directory>
+        </testsuite>
+        <!-- Harbuz: roadmap P0.2 suites (~1.9k) -->
+        <testsuite name="pg-p02">
+            <directory>testsuite/Magento/Catalog</directory>
+            <directory>testsuite/Magento/CatalogSearch</directory>
+            <directory>testsuite/Magento/CatalogRule</directory>
+            <directory>../../../vendor/magento/module-inventory*/Test/Integration</directory>
+            <directory>testsuite/Magento/Sales</directory>
+        </testsuite>
+        <!-- Harbuz: pg-driver + pg-p02 + the other SQL-heavy modules (~3.5k of 6.1k) -->
+        <testsuite name="pg-impact">
+            <directory>testsuite/Magento/Framework/DB</directory>
+            <directory>testsuite/Magento/Framework/Model</directory>
+            <directory>testsuite/Magento/Framework/Mview</directory>
+            <directory>testsuite/Magento/Framework/Data</directory>
+            <directory>testsuite/Magento/Framework/Lock</directory>
+            <directory>testsuite/Magento/Framework/Setup</directory>
+            <directory>testsuite/Magento/Eav</directory>
+            <directory>testsuite/Magento/Indexer</directory>
+            <directory>testsuite/Magento/Setup</directory>
+            <directory>../../../app/code/Harbuz/*/Test/Integration</directory>
+            <directory>testsuite/Magento/Catalog</directory>
+            <directory>testsuite/Magento/CatalogSearch</directory>
+            <directory>testsuite/Magento/CatalogRule</directory>
+            <directory>../../../vendor/magento/module-inventory*/Test/Integration</directory>
+            <directory>testsuite/Magento/Sales</directory>
+            <directory>testsuite/Magento/CatalogInventory</directory>
+            <directory>testsuite/Magento/Quote</directory>
+            <directory>testsuite/Magento/Customer</directory>
+            <directory>testsuite/Magento/SalesRule</directory>
+            <directory>testsuite/Magento/ConfigurableProduct</directory>
+            <directory>testsuite/Magento/Bundle</directory>
+            <directory>testsuite/Magento/CatalogImportExport</directory>
+            <directory>testsuite/Magento/ImportExport</directory>
+            <directory>testsuite/Magento/UrlRewrite</directory>
+            <directory>testsuite/Magento/CatalogUrlRewrite</directory>
+            <directory>testsuite/Magento/Store</directory>
+        </testsuite>
+    </testsuites>
+    <!-- Code coverage filters -->
+    <!-- PHP INI settings and constants definition -->
+    <php>
+        <includePath>.</includePath>
+        <includePath>testsuite</includePath>
+        <ini name="date.timezone" value="America/Los_Angeles"/>
+        <!-- Local XML configuration file ('.dist' extension will be added, if the specified file doesn't exist) -->
+        <const name="TESTS_INSTALL_CONFIG_FILE" value="etc/install-config-pgsql.php"/>
+        <!-- Local XML post installation configuration file ('.dist' extension will be added, if the specified file doesn't exist) -->
+        <const name="TESTS_POST_INSTALL_SETUP_COMMAND_CONFIG_FILE" value="etc/post-install-setup-command-config.php"/>
+        <!-- Local XML configuration file ('.dist' extension will be added, if the specified file doesn't exist) -->
+        <const name="TESTS_GLOBAL_CONFIG_FILE" value="etc/config-global.php"/>
+        <!-- Semicolon-separated 'glob' patterns, that match global XML configuration files -->
+        <const name="TESTS_GLOBAL_CONFIG_DIR" value="../../../app/etc"/>
+        <!-- Whether to cleanup the application before running tests or not -->
+        <const name="TESTS_CLEANUP" value="disabled"/>
+        <!-- Memory usage and estimated leaks thresholds -->
+        <!--<const name="TESTS_MEM_USAGE_LIMIT" value="1024M"/>-->
+        <const name="TESTS_MEM_LEAK_LIMIT" value=""/>
+        <!-- Path to Percona Toolkit bin directory -->
+        <!--<const name="PERCONA_TOOLKIT_BIN_DIR" value=""/>-->
+        <!-- CSV Profiler Output file -->
+        <!--<const name="TESTS_PROFILER_FILE" value="profiler.csv"/>-->
+        <!-- Bamboo compatible CSV Profiler Output file name -->
+        <!--<const name="TESTS_BAMBOO_PROFILER_FILE" value="profiler.csv"/>-->
+        <!-- Metrics for Bamboo Profiler Output in PHP file that returns array -->
+        <!--<const name="TESTS_BAMBOO_PROFILER_METRICS_FILE" value="../../build/profiler_metrics.php"/>-->
+        <!-- Whether to output all CLI commands executed by the bootstrap and tests -->
+        <const name="TESTS_EXTRA_VERBOSE_LOG" value="1"/>
+        <!-- Magento mode for tests execution. Possible values are "default", "developer" and "production". -->
+        <const name="TESTS_MAGENTO_MODE" value="developer"/>
+        <!-- Minimum error log level to listen for. Possible values: -1 ignore all errors, and level constants form http://tools.ietf.org/html/rfc5424 standard -->
+        <const name="TESTS_ERROR_LOG_LISTENER_LEVEL" value="-1"/>
+        <!-- Connection parameters for MongoDB library tests -->
+        <!--<const name="MONGODB_CONNECTION_STRING" value="mongodb://localhost:27017"/>-->
+        <!--<const name="MONGODB_DATABASE_NAME" value="magento_integration_tests"/>-->
+        <!-- Connection parameters for RabbitMQ tests -->
+        <!--<const name="RABBITMQ_MANAGEMENT_PROTOCOL" value="https"/>-->
+        <!--<const name="RABBITMQ_MANAGEMENT_PORT" value="15672"/>-->
+        <!--<const name="RABBITMQ_VIRTUALHOST" value="/"/>-->
+        <!-- Harbuz: keep the test modules in app/code/Magento at exit, a run on the other database may use them -->
+        <const name="TESTS_PARALLEL_RUN" value="1"/>
+        <const name="USE_OVERRIDE_CONFIG" value="enabled"/>
+        <const name="HARBUZ_TESTS_DB" value="pgsql"/>
+    </php>
+    <extensions>
+        <bootstrap class="Qameta\Allure\PHPUnit\AllureExtension">
+            <!-- Path to config file (default is config/allure.config.php) -->
+            <parameter name="config" value="allure/allure.config.php" />
+        </bootstrap>
+        <bootstrap class="Magento\TestFramework\Event\Subscribers"/>
+    </extensions>
+</phpunit>

@@ -20,6 +20,17 @@ if (is_array($override['modules'] ?? null)) {
 if (is_array($modules) && empty($modules['Harbuz_Db'])) {
     return [];
 }
+// MySQL installations next to an enabled Harbuz_Db (the integration test sandboxes): HARBUZ_DB=0 in the
+// environment, or an install that disables the module.
+if (getenv('HARBUZ_DB') === '0') {
+    return [];
+}
+foreach ($_SERVER['argv'] ?? [] as $arg) {
+    if (preg_match('/^--disable-modules=(.*)$/', (string)$arg, $match)
+        && in_array('Harbuz_Db', array_map('trim', explode(',', $match[1])), true)) {
+        return [];
+    }
+}
 
 $overrides = [
     \Magento\Setup\Module\ConnectionFactory::class => \Harbuz\Db\Setup\Module\ConnectionFactory::class,

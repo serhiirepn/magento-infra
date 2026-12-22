@@ -106,3 +106,11 @@ Notes / EXPLAIN excerpts:
   sample data the row counts match the MySQL-installed dev DB (2040 products). Blockers fixed in the driver are listed
   in `docs/driver-gaps.md` (*Fixed*, 2026-12-22). Probe: `var/harbuz-probe/install-probe.sh` (see
   `docs/environment.md`). Not done yet: integration test harness and suite runs on both databases.
+- 2026-12-22 **P0.2 test harness:** the stock integration tests run over PG with plain phpunit
+  (`dev/tests/integration/phpunit.pgsql.xml`; see `docs/test-plan.md`), no separate runner or module. PG-only
+  framework parts: test adapter with transparent transactions (wired by a TF preference on the concrete
+  `Harbuz\Db\Adapter\Pdo\Pgsql`, because the `Harbuz_Db` di.xml overrides the `ConnectionAdapterInterface` one),
+  `pg_dump`/`pg_restore` dumps guarded by `current_database()`, and a bootstrap copy using that application. MariaDB
+  baseline: stock `phpunit.xml.dist` with Harbuz_Db disabled and `HARBUZ_DB=0` (setup app keeps the MySQL classes).
+  Smoke test (`Harbuz/Db/Test/Integration/ConnectionTest`) passes on both. First gap found by the runs, fixed in the
+  driver: `cleanupDb()` dropping the connected database. Full suite results go to `docs/test-runs/`.

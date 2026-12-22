@@ -46,3 +46,16 @@ bin/harbuz-migrate-mysql-to-pgsql --yes
 This runs pgloader ([.ddev/pgloader.load](.ddev/pgloader.load)) in Docker, which **replaces** the tables of the PG
 database `db`. It then switches to PostgreSQL and runs `setup:upgrade` (which converts the citext columns) and a reindex.
 pgloader copies the `inventory_stock_1` view as a table; a fresh install creates it as a view.
+
+## Tests
+
+Stock Magento tests, in the web container (`ddev ssh`); the test DB `magento_integration_tests` must exist on the
+server you test:
+
+```sh
+cd dev/tests/integration
+../../../vendor/bin/phpunit -c phpunit.pgsql.xml        # PostgreSQL
+../../../vendor/bin/phpunit -c phpunit.mysql.xml        # MariaDB baseline
+```
+
+See [app/code/Harbuz/docs/test-plan.md](app/code/Harbuz/docs/test-plan.md).

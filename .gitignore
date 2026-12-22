@@ -66,3 +66,25 @@
 # IDE / OS
 /.idea/
 .DS_Store
+# Harbuz: integration tests on PostgreSQL (files composer does not deploy)
+!/dev/
+/dev/*
+!/dev/tests/
+/dev/tests/*
+!/dev/tests/integration/
+/dev/tests/integration/*
+!/dev/tests/integration/phpunit.pgsql.xml
+!/dev/tests/integration/phpunit.mysql.xml
+!/dev/tests/integration/etc/
+/dev/tests/integration/etc/*
+!/dev/tests/integration/etc/install-config-pgsql.php
+!/dev/tests/integration/etc/install-config-mysql.php
+!/dev/tests/integration/etc/di/
+/dev/tests/integration/etc/di/*
+!/dev/tests/integration/etc/di/preferences/
+/dev/tests/integration/etc/di/preferences/*
+!/dev/tests/integration/etc/di/preferences/harbuz.php
+!/dev/tests/integration/framework/
+/dev/tests/integration/framework/*
+!/dev/tests/integration/framework/bootstrap-pgsql.php
+!/dev/tests/integration/framework/Harbuz/
