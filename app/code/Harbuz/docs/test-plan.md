@@ -45,6 +45,13 @@ cd dev/tests/integration
   exit, which breaks a run on the other database, so both configs set `TESTS_PARALLEL_RUN=1`. Delete
   `app/code/Magento/TestModule*` after the last run; do not commit them. Two runs on the *same* database are not possible.
 
+- **OpenSearch shards:** the tests leave indices behind, two shards each. At the default limit of 1000 shards per node
+  every product save fails (`maximum shards open`), on both databases, and looks like a driver bug. For long or parallel
+  runs raise `cluster.max_shards_per_node` and delete the `it_*` indices of the sandbox between runs.
+- **GitHub Actions:** `.github/workflows/integration-tests.yml` runs `pg-p02` (3,357 test cases) on both databases, one
+  job per module chunk, and compares the results (`.github/scripts/compare-results.py`). It needs the repository secrets
+  `MAGENTO_PUBLIC_KEY` and `MAGENTO_PRIVATE_KEY`.
+
 ## How it works
 
 All files are in `dev/tests/integration/`. Composer only overwrites the files it ships (the `.dist` files and the

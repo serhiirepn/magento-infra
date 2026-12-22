@@ -88,3 +88,5 @@
 /dev/tests/integration/framework/*
 !/dev/tests/integration/framework/bootstrap-pgsql.php
 !/dev/tests/integration/framework/Harbuz/
+# Test modules the integration tests copy in (deployTestModules.php)
+/app/code/Magento/TestModule*/
