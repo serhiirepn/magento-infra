@@ -16,6 +16,7 @@ namespace Harbuz\Db\Sql;
  * - "string" literals that cannot be identifiers   'string' (mapDoubleQuotedLiterals(), before identifier translation)
  * - CREATE [OR REPLACE] [ALGORITHM = a] [DEFINER = d] [SQL SECURITY s] VIEW   CREATE [OR REPLACE] VIEW
  *   (PostgreSQL views have no such clauses; MSI stock views)
+ * - JOIN t AS "mixedCase" ON mixedCase.id = ...   "mixedCase".id: PostgreSQL folds the unquoted name to lower case
  *
  * Literals, quoted identifiers and comments are left untouched. A statement that does not match the supported
  * form is left as is.
@@ -30,6 +31,11 @@ class SyntaxMapper
     private const REGEXP_CHECK = '/\b(?:REGEXP|RLIKE)\b/i';
     private const DML_LIMIT_CHECK = '/^\s*(?:UPDATE|DELETE)\b.*\bLIMIT\b/is';
     private const VIEW_OPTIONS_CHECK = '/^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:ALGORITHM|DEFINER|SQL\s+SECURITY)\b/i';
+
+    /**
+     * Quoted alias with an upper case letter
+     */
+    private const MIXED_CASE_ALIAS_PATTERN = '/\b[Aa][Ss]\s+"(\w*[A-Z]\w*)"/';
 
     private const VIEW_OPTIONS_PATTERN = '/^(\s*CREATE\s+(?:OR\s+REPLACE\s+)?)'
         . '(?:ALGORITHM\s*=\s*\w+\s+)?(?:DEFINER\s*=\s*(?:CURRENT_USER(?:\s*\(\s*\))?|\S+)\s+)?'
@@ -84,6 +90,7 @@ class SyntaxMapper
         if (preg_match(self::VIEW_OPTIONS_CHECK, $sql)) {
             $sql = $this->replaceMatches($sql, self::VIEW_OPTIONS_PATTERN, fn ($match) => $match[1][0]);
         }
+        $sql = $this->quoteMixedCaseAliases($sql);
         if (preg_match(self::INDEX_HINT_CHECK, $sql)) {
             $sql = $this->replaceMatches($sql, self::INDEX_HINT_PATTERN, fn () => '');
         }
@@ -96,6 +103,27 @@ class SyntaxMapper
         }
 
         return preg_match(self::DML_LIMIT_CHECK, $sql) ? $this->mapDmlLimit($sql) : $sql;
+    }
+
+    /**
+     * Quote mixed-case table aliases in front of a column where they are written without quotes
+     *
+     * The adapter quotes aliases in FROM and JOIN, but core writes conditions as text, e.g. the join of extension
+     * attributes: JOIN "admin_user" AS "extension_attribute_testAttribute" ON ... = extension_attribute_testAttribute.id
+     *
+     * @param string $sql
+     * @return string
+     */
+    private function quoteMixedCaseAliases(string $sql): string
+    {
+        if (!preg_match_all(self::MIXED_CASE_ALIAS_PATTERN, $sql, $matches)) {
+            return $sql;
+        }
+        return $this->replaceMatches(
+            $sql,
+            '/(?<![\w.$])(?:' . implode('|', array_unique($matches[1])) . ')(?=\.)/',
+            fn ($match) => '"' . $match[0][0] . '"'
+        );
     }
 
     /**

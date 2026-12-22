@@ -19,9 +19,7 @@ add a row to `CHANGELOG.md`.
 
 Found by the integration tests (#6 and #7 are the next to be fixed):
 
-- [#1](https://github.com/serhiirepn/magento-infra/issues/1) Mixed-case table alias is folded to lower case in JOIN conditions
 - [#2](https://github.com/serhiirepn/magento-infra/issues/2) GROUP BY: additional_table.attribute_id is selected but not grouped
-- [#3](https://github.com/serhiirepn/magento-infra/issues/3) A number used as a condition: AND SUM(...)
 - [#4](https://github.com/serhiirepn/magento-infra/issues/4) A number used as a condition: WHERE (entity_id)
 - [#5](https://github.com/serhiirepn/magento-infra/issues/5) Double-quoted string literal is read as an identifier
 - [#6](https://github.com/serhiirepn/magento-infra/issues/6) GROUP BY: aggregate next to a plain column without any GROUP BY
@@ -54,7 +52,7 @@ known.
 |---|---|---|---|---|
 | U1 | Minimal price differs from the expected one; the server logs `division by zero` (MySQL returns NULL), connection not confirmed | `ProductPriceTest` and others | 6 | yes |
 | U2 | "Catalog rule indexing failed", and rule prices not applied | `IndexerBuilderTest`, `ProductRuleTest`, `PriceTest` | 6 | yes |
-| U3 | `null does not match expected type "array"`; perhaps a result of #3 | `InventorySales` `GetStockItemData` | 13 | pending |
+| U3 | `null does not match expected type "array"`; perhaps a result of #3 (fixed), not rerun yet | `InventorySales` `GetStockItemData` | 13 | pending |
 | U4 | `current transaction is aborted`: an earlier error in the same transaction that was not in a savepoint | catalog controllers | 5 | yes |
 | U5 | SKU with a trailing space (`"simple "`) not found; MySQL ignores trailing spaces when comparing | `ProductRepositoryTest` | 1 | yes |
 | U6 | `duplicate key ... URL_REWRITE_REQUEST_PATH_STORE_ID` | `Product\UrlTest` | 1 | yes |

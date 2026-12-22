@@ -29,6 +29,7 @@ namespace Harbuz\Db\Sql;
  * - CAST(x AS SIGNED|UNSIGNED [INTEGER])  BIGINT of the leading integer of x, 0 if there is none, as MySQL
  *   converts strings (a decimal is truncated, where MySQL rounds)
  * - MAX/MIN/SUM/AVG(condition)  the condition is counted as 1 or 0, as in MySQL (e.g. SUM(qty > 0))
+ * - MAX/MIN/SUM/AVG(x) used as a condition  compared with 0 (e.g. "a = 1 AND SUM(qty)")
  *
  * Interval literals outside of DATE_ADD/DATE_SUB ("NOW() - INTERVAL 1 DAY") are rewritten too, when the amount
  * is a number, a placeholder or a column.
@@ -388,21 +389,78 @@ class FunctionMapper
     }
 
     /**
-     * MAX/MIN/SUM/AVG over a condition
+     * MAX/MIN/SUM/AVG over a condition, or used as a condition
      *
      * @param string[] $args
      * @param string $before
      * @param string $after
      * @param string $name
      * @return string|null
-     * @SuppressWarnings(PHPMD.UnusedFormalParameter)
      */
     private function mapConditionAggregate(array $args, string $before, string $after, string $name)
     {
-        if (count($args) !== 1 || !$this->isCondition($args[0]) || preg_match('/^DISTINCT\b/i', $args[0])) {
+        if (count($args) !== 1) {
             return null;
         }
-        return sprintf('%s(CAST((%s) AS INTEGER))', $name, $args[0]);
+        $isCounted = $this->isCondition($args[0]) && !preg_match('/^DISTINCT\b/i', $args[0]);
+        $aggregate = sprintf($isCounted ? '%s(CAST((%s) AS INTEGER))' : '%s(%s)', $name, $args[0]);
+        if ($this->isConditionOperand($before, $after)) {
+            return sprintf('(%s <> 0)', $aggregate);
+        }
+        return $isCounted ? $aggregate : null;
+    }
+
+    /**
+     * Check whether a call that returns a number is a whole operand of a condition, e.g. "a = 1 AND SUM(b)"
+     *
+     * Stricter than isConditionContext(), which takes any call after "(" as a condition: here "(" may start an
+     * argument list (COALESCE(SUM(a), 0)), and AND may belong to BETWEEN.
+     *
+     * @param string $before SQL before the call (already rewritten)
+     * @param string $after SQL after the call
+     * @return bool
+     */
+    private function isConditionOperand(string $before, string $after): bool
+    {
+        $before = rtrim($before);
+        $after = ltrim($after);
+        // Parentheses around the call only: "HAVING (SUM(a))"
+        while (substr($before, -1) === '(' && ($after[0] ?? '') === ')') {
+            $before = rtrim(substr($before, 0, -1));
+            $after = ltrim(substr($after, 1));
+        }
+        if (preg_match('/^(?:AND|OR)\b/i', $after) && ($before === '' || substr($before, -1) === '(')) {
+            return true;
+        }
+        if (!preg_match('/^(?:$|[);]|(?:AND|OR|THEN|GROUP|HAVING|ORDER|LIMIT|UNION)\b)/i', $after)
+            || !preg_match('/\b(WHERE|HAVING|AND|OR|NOT|CASE\s+WHEN)$/i', $before, $matches)
+        ) {
+            return false;
+        }
+        return strcasecmp($matches[1], 'AND') !== 0 || !$this->endsInBetween(substr($before, 0, -3));
+    }
+
+    /**
+     * Check whether SQL ends in "x BETWEEN y", so that a following AND belongs to BETWEEN
+     *
+     * @param string $sql
+     * @return bool
+     */
+    private function endsInBetween(string $sql): bool
+    {
+        $masked = $this->scanner->mask($sql);
+        $topLevel = '';
+        $depth = 0;
+        for ($i = strlen($masked) - 1; $i >= 0; $i--) {
+            if ($masked[$i] === ')') {
+                $depth++;
+            } elseif ($masked[$i] === '(' && --$depth < 0) {
+                break;
+            } elseif ($depth === 0) {
+                $topLevel = $masked[$i] . $topLevel;
+            }
+        }
+        return (bool)preg_match('/\bBETWEEN\b(?!.*\b(?:AND|OR)\b)/is', $topLevel);
     }
 
     /**

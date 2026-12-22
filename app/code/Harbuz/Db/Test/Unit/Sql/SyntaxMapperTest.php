@@ -13,6 +13,22 @@ class SyntaxMapperTest extends TestCase
     public static function mapProvider(): array
     {
         return [
+            'mixed-case alias in join' => [
+                'SELECT "eA".* FROM "t" AS "main" LEFT JOIN "u" AS "eA" ON main.id = eA.user_id WHERE (eA.b = 1)',
+                'SELECT "eA".* FROM "t" AS "main" LEFT JOIN "u" AS "eA" ON main.id = "eA".user_id WHERE ("eA".b = 1)',
+            ],
+            'mixed-case alias in literal' => [
+                'SELECT 1 FROM "u" AS "eA" WHERE "eA".b = \'eA.c\' AND xeA.d = 1 AND s.eA.e = 2',
+                'SELECT 1 FROM "u" AS "eA" WHERE "eA".b = \'eA.c\' AND xeA.d = 1 AND s.eA.e = 2',
+            ],
+            'lower case alias' => [
+                'SELECT 1 FROM "u" AS "ea" WHERE eA.b = 1',
+                'SELECT 1 FROM "u" AS "ea" WHERE eA.b = 1',
+            ],
+            'unquoted mixed-case alias' => [
+                'SELECT 1 FROM u AS eA WHERE eA.b = 1',
+                'SELECT 1 FROM u AS eA WHERE eA.b = 1',
+            ],
             'regexp' => [
                 "SELECT * FROM t WHERE sku REGEXP '^a'",
                 "SELECT * FROM t WHERE sku ~* '^a'",

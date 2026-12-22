@@ -23,6 +23,42 @@ class FunctionMapperTest extends TestCase
     public static function mapProvider(): array
     {
         return [
+            'sum as operand of and' => [
+                'SELECT (CASE WHEN (MIN(a) >= 0 AND SUM(b)) OR c = 1 THEN 1 ELSE 0 END) FROM t',
+                'SELECT (CASE WHEN (MIN(a) >= 0 AND (SUM(b) <> 0)) OR c = 1 THEN 1 ELSE 0 END) FROM t',
+            ],
+            'sum as first operand' => [
+                'SELECT 1 FROM t HAVING (SUM(a) OR MAX(b) > 1)',
+                'SELECT 1 FROM t HAVING ((SUM(a) <> 0) OR MAX(b) > 1)',
+            ],
+            'sum in parentheses in having' => [
+                'SELECT 1 FROM t GROUP BY c HAVING (SUM(a))',
+                'SELECT 1 FROM t GROUP BY c HAVING ((SUM(a) <> 0))',
+            ],
+            'sum of a condition as operand' => [
+                'SELECT 1 FROM t HAVING c = 1 AND MAX(a > 1)',
+                'SELECT 1 FROM t HAVING c = 1 AND (MAX(CAST((a > 1) AS INTEGER)) <> 0)',
+            ],
+            'sum in case when' => [
+                'SELECT CASE WHEN SUM(a) THEN 1 ELSE 0 END FROM t',
+                'SELECT CASE WHEN (SUM(a) <> 0) THEN 1 ELSE 0 END FROM t',
+            ],
+            'compared sum' => [
+                'SELECT 1 FROM t HAVING a = 1 AND SUM(b) > 0 AND (SUM(c)) < 3 AND SUM(d) + 1 > 2',
+                'SELECT 1 FROM t HAVING a = 1 AND SUM(b) > 0 AND (SUM(c)) < 3 AND SUM(d) + 1 > 2',
+            ],
+            'sum as argument' => [
+                'SELECT COALESCE(SUM(a), 0), (SUM(b)), ROUND(SUM(c)) FROM t',
+                'SELECT COALESCE(SUM(a), 0), (SUM(b)), ROUND(SUM(c)) FROM t',
+            ],
+            'sum as bound of between' => [
+                'SELECT 1 FROM t HAVING a = 1 AND MAX(b) BETWEEN SUM(c) AND SUM(d)',
+                'SELECT 1 FROM t HAVING a = 1 AND MAX(b) BETWEEN SUM(c) AND SUM(d)',
+            ],
+            'sum after between' => [
+                'SELECT 1 FROM t HAVING a BETWEEN 1 AND 2 AND SUM(d)',
+                'SELECT 1 FROM t HAVING a BETWEEN 1 AND 2 AND (SUM(d) <> 0)',
+            ],
             'ifnull' => [
                 "SELECT IFNULL(a, 'x') FROM t",
                 "SELECT COALESCE(a, 'x') FROM t",
