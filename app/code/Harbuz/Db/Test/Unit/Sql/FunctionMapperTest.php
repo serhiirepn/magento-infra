@@ -23,6 +23,19 @@ class FunctionMapperTest extends TestCase
     public static function mapProvider(): array
     {
         return [
+            'least with values that can be null' => [
+                "SELECT LEAST(a, IFNULL(b, 5), 'x', IFNULL(c, d)) FROM t",
+                "SELECT (CASE WHEN (a) IS NULL OR (COALESCE(c, d)) IS NULL THEN NULL"
+                    . " ELSE LEAST(a, COALESCE(b, 5), 'x', COALESCE(c, d)) END) FROM t",
+            ],
+            'greatest without null' => [
+                'SELECT GREATEST(IFNULL(a, 0), 1) FROM t',
+                'SELECT GREATEST(COALESCE(a, 0), 1) FROM t',
+            ],
+            'least with placeholder' => [
+                'SELECT LEAST(a + ?, 1) FROM t',
+                'SELECT LEAST(a + ?, 1) FROM t',
+            ],
             'sum as operand of and' => [
                 'SELECT (CASE WHEN (MIN(a) >= 0 AND SUM(b)) OR c = 1 THEN 1 ELSE 0 END) FROM t',
                 'SELECT (CASE WHEN (MIN(a) >= 0 AND (SUM(b) <> 0)) OR c = 1 THEN 1 ELSE 0 END) FROM t',

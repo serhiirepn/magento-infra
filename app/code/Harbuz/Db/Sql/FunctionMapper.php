@@ -29,6 +29,7 @@ namespace Harbuz\Db\Sql;
  * - CAST(x AS SIGNED|UNSIGNED [INTEGER])  BIGINT of the leading integer of x, 0 if there is none, as MySQL
  *   converts strings (a decimal is truncated, where MySQL rounds)
  * - MAX/MIN/SUM/AVG(condition)  the condition is counted as 1 or 0, as in MySQL (e.g. SUM(qty > 0))
+ * - LEAST/GREATEST(a, b, ...)  NULL if any argument is NULL; PostgreSQL ignores NULLs
  * - MAX/MIN/SUM/AVG(x) used as a condition  compared with 0 (e.g. "a = 1 AND SUM(qty)")
  *
  * Interval literals outside of DATE_ADD/DATE_SUB ("NOW() - INTERVAL 1 DAY") are rewritten too, when the amount
@@ -78,6 +79,8 @@ class FunctionMapper
         'instr'          => 'mapInstr',
         'json_extract'   => 'mapJsonExtract',
         'round'          => 'mapRound',
+        'least'          => 'mapLeast',
+        'greatest'       => 'mapLeast',
         // Not in the quick check: CAST() is common, only "AS SIGNED/UNSIGNED" is MySQL-only
         'cast'           => 'mapCast',
         'max'            => 'mapConditionAggregate',
@@ -493,6 +496,51 @@ class FunctionMapper
     private function mapIfNull(array $args)
     {
         return count($args) === 2 ? sprintf('COALESCE(%s, %s)', $args[0], $args[1]) : null;
+    }
+
+    /**
+     * LEAST(a, b, ...), GREATEST(a, b, ...)
+     *
+     * Arguments that can be NULL are repeated in a check, so a call with a positional placeholder in one is left as is.
+     *
+     * @param string[] $args
+     * @param string $before
+     * @param string $after
+     * @param string $name
+     * @return string|null
+     */
+    private function mapLeast(array $args, string $before, string $after, string $name)
+    {
+        $nullable = array_filter($args, fn ($arg) => !$this->isNeverNull($arg));
+        if (count($args) < 2 || !$nullable || strpos($this->scanner->mask(implode(',', $nullable)), '?') !== false) {
+            return null;
+        }
+        return sprintf(
+            '(CASE WHEN %s THEN NULL ELSE %s(%s) END)',
+            implode(' OR ', array_map(fn ($arg) => sprintf('(%s) IS NULL', $arg), $nullable)),
+            $name,
+            implode(', ', $args)
+        );
+    }
+
+    /**
+     * Check whether an expression is a literal, or a COALESCE() that ends in one
+     *
+     * @param string $expression
+     * @return bool
+     */
+    private function isNeverNull(string $expression): bool
+    {
+        $expression = trim($expression);
+        if (preg_match('/^(?:\d+(?:\.\d+)?|\'(?:[^\']++|\'\')*+\')$/', $expression)) {
+            return true;
+        }
+        $call = stripos($expression, 'COALESCE') === 0 ? $this->parseCall($expression, strlen('COALESCE')) : null;
+        if ($call === null || $call[1] !== strlen($expression)) {
+            return false;
+        }
+        $args = $this->scanner->splitList($call[0]);
+        return $args && $this->isNeverNull(end($args));
     }
 
     /**

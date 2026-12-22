@@ -13,6 +13,7 @@ both locally; unit tests 92/92. How to run them: `README.md`, *Testing*. What is
 
 | Construct | Core location | Fix |
 |---|---|---|
+| `LEAST()`/`GREATEST()` with a NULL argument: NULL in MySQL, ignored in PostgreSQL. With `~0` the price index failed for products without a price (`numeric field overflow`) (#22) | price index `BaseFinalPrice` | `FunctionMapper`: `CASE WHEN a IS NULL ... THEN NULL ELSE LEAST(...) END`; arguments that cannot be NULL are not checked |
 | `~0` as the largest possible number (`LEAST(price, IFNULL(tier_price, ~0))`): -1 in PostgreSQL, so prices in the index became negative, without an error (#22) | price index `BaseFinalPrice`, `DefaultPrice`; category position `JoinMinimalPosition` | `SyntaxMapper`: `18446744073709551615`. Existing databases need `indexer:reindex catalog_product_price` |
 | `a / b` with `b` = 0 (`division by zero`; MySQL returns NULL), and integer division (`COUNT(*) / COUNT(*)` truncated; MySQL returns a decimal) (#20) | catalog rule `IndexBuilder::deleteRatio()`; ratios in reports | `DivisionMapper`: `a / NULLIF((b)::numeric, 0)`; a number as the divisor (`price / 100`) is left as is |
 | `''` written to a date column (`invalid input syntax for type timestamp: ""`) (#19) | saving a stock item (`low_stock_date`) | `EmptyNumberFixer`: NULL, for values of INSERT and UPDATE only; a comparison of a date with `''` still fails |
