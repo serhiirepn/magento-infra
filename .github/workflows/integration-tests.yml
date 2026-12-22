@@ -91,32 +91,54 @@ jobs:
         run: |
           # The install configs use the DDEV service names
           echo '127.0.0.1 postgres db opensearch' | sudo tee -a /etc/hosts
-          docker build -q -t opensearch-magento - <<'DOCKERFILE'
+          # The three parts run at the same time; the output of a part is printed when it is done
+          opensearch() {
+            docker build -q -t opensearch-magento - <<'DOCKERFILE'
           FROM opensearchproject/opensearch:3.3.1
           RUN for plugin in analysis-icu analysis-phonetic; do opensearch-plugin install --batch $plugin || exit 1; done
           DOCKERFILE
-          docker run -d --name opensearch -p 9200:9200 -e discovery.type=single-node \
-            -e DISABLE_INSTALL_DEMO_CONFIG=true -e DISABLE_SECURITY_PLUGIN=true \
-            -e cluster.routing.allocation.disk.threshold_enabled=false \
-            -e cluster.max_shards_per_node=4000 \
-            -e OPENSEARCH_JAVA_OPTS='-Xms512m -Xmx512m' opensearch-magento
-          sudo apt-get update -q
+            docker run -d --name opensearch -p 9200:9200 -e discovery.type=single-node \
+              -e DISABLE_INSTALL_DEMO_CONFIG=true -e DISABLE_SECURITY_PLUGIN=true \
+              -e cluster.routing.allocation.disk.threshold_enabled=false \
+              -e cluster.max_shards_per_node=4000 \
+              -e OPENSEARCH_JAVA_OPTS='-Xms512m -Xmx512m' opensearch-magento
+          }
           if [ "$DB" = pgsql ]; then
-            docker run -d --name postgres -p 5432:5432 -e POSTGRES_USER=db -e POSTGRES_PASSWORD=db \
-              -e POSTGRES_DB=magento_integration_tests postgres:17
-            # pg_dump must not be older than the server
-            sudo apt-get install -yq postgresql-common
-            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-            sudo apt-get install -yq postgresql-client-17
+            database() {
+              docker run -d --name postgres -p 5432:5432 -e POSTGRES_USER=db -e POSTGRES_PASSWORD=db \
+                -e POSTGRES_DB=magento_integration_tests postgres:17
+            }
+            client() {
+              # pg_dump must not be older than the server. The script adds the repository and updates the package lists
+              sudo apt-get install -yq postgresql-common || { sudo apt-get update -q && sudo apt-get install -yq postgresql-common; }
+              sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+              sudo apt-get install -yq postgresql-client-17
+            }
             echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
             ready() { docker exec postgres psql -h 127.0.0.1 -U db -d magento_integration_tests -c 'SELECT 1'; }
           else
-            docker run -d --name mariadb -p 3306:3306 -e MARIADB_ROOT_PASSWORD=root mariadb:12.3 \
-              --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_520_ci \
-              --max-allowed-packet=256M --innodb-buffer-pool-size=512M
-            sudo apt-get install -yq mariadb-client
+            database() {
+              docker run -d --name mariadb -p 3306:3306 -e MARIADB_ROOT_PASSWORD=root mariadb:12.3 \
+                --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_520_ci \
+                --max-allowed-packet=256M --innodb-buffer-pool-size=512M
+            }
+            client() {
+              sudo apt-get update -q
+              sudo apt-get install -yq mariadb-client
+            }
             ready() { docker exec mariadb mariadb -h 127.0.0.1 -uroot -proot -e 'CREATE DATABASE IF NOT EXISTS magento_integration_tests'; }
           fi
+          declare -A pids
+          for part in opensearch database client; do
+            (set -e; start=$SECONDS; "$part"; echo "$part: $((SECONDS - start)) s") > "/tmp/$part.log" 2>&1 &
+            pids[$part]=$!
+          done
+          failed=
+          for part in opensearch database client; do
+            wait "${pids[$part]}" || failed="$failed $part"
+            echo "::group::$part"; cat "/tmp/$part.log"; echo '::endgroup::'
+          done
+          [ -z "$failed" ] || { echo "::error::Failed to start:$failed"; exit 1; }
           wait_for() {
             for _ in $(seq 60); do "$@" > /dev/null 2>&1 && return; sleep 2; done
             echo "::error::Not ready: $*"
@@ -158,34 +180,27 @@ jobs:
             paths: testsuite/Magento/Catalog/!(Model|Block|Controller|controllers|_files)
           - name: sales-model
             paths: testsuite/Magento/Sales/Model
-          - name: sales-block
-            paths: testsuite/Magento/Sales/Block
           - name: sales-controller
             paths: testsuite/Magento/Sales/Controller
-          - name: sales-other
-            paths: testsuite/Magento/Sales/!(Model|Block|Controller|_files)
           - name: inventory-catalog
             paths: ../../../vendor/magento/module-inventory-catalog/Test/Integration
           - name: inventory-sales
             paths: ../../../vendor/magento/module-inventory-sales/Test/Integration
           - name: inventory-configurable-product
             paths: ../../../vendor/magento/module-inventory-configurable-product/Test/Integration
-          - name: inventory-import-export
-            paths: ../../../vendor/magento/module-inventory-import-export/Test/Integration
-          - name: inventory-bundle-product
-            paths: ../../../vendor/magento/module-inventory-bundle-product/Test/Integration
-          - name: inventory-indexer
-            paths: ../../../vendor/magento/module-inventory-indexer/Test/Integration
-          - name: inventory-reservation-cli
-            paths: ../../../vendor/magento/module-inventory-reservation-cli/Test/Integration
-          - name: inventory-in-store-pickup
-            paths: ../../../vendor/magento/module-inventory-in-store-pickup/Test/Integration
-          - name: inventory-grouped-product
-            paths: ../../../vendor/magento/module-inventory-grouped-product/Test/Integration
-          - name: inventory-sales-admin-ui
-            paths: ../../../vendor/magento/module-inventory-sales-admin-ui/Test/Integration
+          - name: sales-block
+            paths: testsuite/Magento/Sales/Block
+          - name: sales-other
+            paths: testsuite/Magento/Sales/!(Model|Block|Controller|_files)
+          - name: inventory-indexer-import
+            paths: ../../../vendor/magento/module-inventory-indexer/Test/Integration ../../../vendor/magento/module-inventory-import-export/Test/Integration ../../../vendor/magento/module-inventory-reservation-cli/Test/Integration
+          - name: inventory-product-types
+            paths: ../../../vendor/magento/module-inventory-bundle-product/Test/Integration ../../../vendor/magento/module-inventory-grouped-product/Test/Integration
           - name: inventory-other
-            paths: ../../../vendor/magento/module-inventory!(-catalog|-sales|-configurable-product|-import-export|-bundle-product|-indexer|-reservation-cli|-in-store-pickup|-grouped-product|-sales-admin-ui)/Test/Integration
+            paths: ../../../vendor/magento/module-inventory!(-catalog|-catalog-search|-sales|-configurable-product|-import-export|-bundle-product|-indexer|-reservation-cli|-grouped-product)/Test/Integration
+          # On its own: a test in it stops PHPUnit on PostgreSQL, and the results of the chunk are lost
+          - name: inventory-catalog-search
+            paths: ../../../vendor/magento/module-inventory-catalog-search/Test/Integration
     steps:
       - *checkout
       - *setup-php
